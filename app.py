@@ -326,12 +326,20 @@ def configure_template_processors(app):
         return {'debug': app.debug}
     
     @app.template_filter('format_datetime')
+    @app.template_filter('datetime')
     def format_datetime(value, format='%Y-%m-%d %H:%M:%S'):
         """Format a datetime object to a string."""
         if value is None:
             return ''
+        if isinstance(value, str):
+            return value
         return value.strftime(format)
     
+    @app.template_filter('time')
+    def format_time(value, format='%H:%M:%S'):
+        """Format the time-of-day part of a datetime."""
+        return format_datetime(value, format)
+
     @app.template_filter('filesize')
     def format_filesize(value):
         """Format a file size in bytes to a human-readable format."""

@@ -138,7 +138,7 @@
 .st-assigned { background: #1e3a8a; color: #93c5fd; }
 .st-dispatched, .st-acknowledged, .st-en_route { background: #78350f; color: #fbbf24; }
 .st-arrived_scene, .st-on_scene { background: #7f1d1d; color: #f87171; }
-.st-departed_scene, .st-arrived_destination { background: #4a1d96; color: #c4b5fd; }
+.st-departed_scene, .st-arrived_destination, .st-at_destination { background: #4a1d96; color: #c4b5fd; }
 .st-cancelled, .st-deallocated, .st-closed, .st-duplicate_cancelled { background: #27272a; color: #9ca3af; }
 .st-draft { background: #27272a; color: #9ca3af; }
 .st-active { background: #14532d; color: #4ade80; }

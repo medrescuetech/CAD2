@@ -106,7 +106,7 @@ def index():
     # Get system stats
     stats = {
         'total_users': User.query.count(),
-        'active_units': Unit.query.filter(Unit.status != 'Out of Service').count(),
+        'active_units': Unit.in_service().count(),
         'total_units': Unit.query.count(),
         'open_incidents': Incident.query.filter(Incident.status.in_(['active', 'pending'])).count(),
         'system_health': 'Good'  # You might want to implement actual health checks
@@ -741,7 +741,7 @@ def handle_admin_stats_request():
     """Handle WebSocket request for admin stats."""
     stats = {
         'total_users': User.query.count(),
-        'active_units': Unit.query.filter(Unit.status != 'Out of Service').count(),
+        'active_units': Unit.in_service().count(),
         'total_units': Unit.query.count(),
         'open_incidents': Incident.query.filter(Incident.status.in_(['active', 'pending'])).count(),
         'system_health': 'Good'  # Implement actual health checks

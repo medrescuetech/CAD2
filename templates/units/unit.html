@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Unit {{ unit.unit_number }}{% endblock %}
+{% block title %}Unit {{ unit.name }}{% endblock %}
 
 {% block content %}
 <div class="container-fluid">
@@ -8,7 +8,7 @@
         <div class="col-md-8">
             <div class="card">
                 <div class="card-header">
-                    <h5 class="mb-0">Unit {{ unit.unit_number }}</h5>
+                    <h5 class="mb-0">Unit {{ unit.name }}</h5>
                 </div>
                 <div class="card-body">
                     <div class="row">
@@ -17,25 +17,25 @@
                             <p><span class="badge bg-{{ unit.status_class }}">{{ unit.status }}</span></p>
                             
                             <h6>Type</h6>
-                            <p>{{ unit.type }}</p>
+                            <p>{{ unit.type.name if unit.type else '—' }}</p>
                             
-                            <h6>Station</h6>
-                            <p>{{ unit.station }}</p>
+                            <h6>Location</h6>
+                            <p>{{ unit.location or '—' }}</p>
                         </div>
                         <div class="col-md-6">
                             <h6>Current Assignment</h6>
                             {% if current_assignment %}
                             <p>
-                                <a href="{{ url_for('pages.incident_detail', incident_id=current_assignment.incident_id) }}">
-                                    Incident #{{ current_assignment.incident_id }}
+                                <a href="{{ url_for('pages.view_incident', incident_id=current_assignment.incident_id) }}">
+                                    Incident #{{ current_assignment.incident_id }} ({{ current_assignment.status }})
                                 </a>
                             </p>
                             {% else %}
                             <p>No current assignment</p>
                             {% endif %}
                             
-                            <h6>Last Status Change</h6>
-                            <p>{{ unit.last_status_change|format_datetime }}</p>
+                            <h6>Last Updated</h6>
+                            <p>{{ unit.updated_at|format_datetime }}</p>
                         </div>
                     </div>
                 </div>
@@ -49,8 +49,8 @@
                 </div>
                 <div class="card-body">
                     <div class="d-grid gap-2">
-                        {% if unit.status != 'Available' %}
-                        <button class="btn btn-success" onclick="updateUnitStatus('{{ unit.id }}', 'Available')">
+                        {% if not unit.is_available and not current_assignment %}
+                        <button class="btn btn-success" onclick="updateUnitStatus('{{ unit.id }}', 'available')">
                             Mark Available
                         </button>
                         {% endif %}
@@ -65,6 +65,7 @@
         </div>
     </div>
 </div>
+{% endblock %}
 
 {% block scripts %}
 <script>
@@ -73,6 +74,7 @@ function updateUnitStatus(unitId, newStatus) {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
+            'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content,
         },
         body: JSON.stringify({
             unit_id: unitId,
@@ -83,9 +85,10 @@ function updateUnitStatus(unitId, newStatus) {
     .then(data => {
         if (data.success) {
             location.reload();
+        } else {
+            alert(data.error || 'Status update failed');
         }
     });
 }
 </script>
-{% endblock %}
 {% endblock %}

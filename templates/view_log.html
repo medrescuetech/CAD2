@@ -60,7 +60,7 @@
             <div class="row mb-3">
                 <div class="col-md-3"><strong>Related Incident:</strong></div>
                 <div class="col-md-9">
-                    <a href="{{ url_for('pages.incident_detail', incident_id=log.incident.id) }}">
+                    <a href="{{ url_for('pages.view_incident', incident_id=log.incident.id) }}">
                         {{ log.incident.number }}
                     </a>
                 </div>

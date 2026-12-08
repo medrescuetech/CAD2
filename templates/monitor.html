@@ -119,11 +119,11 @@
                             <tbody id="unitStatus">
                                 {% for unit in units %}
                                 <tr>
-                                    <td>{{ unit.unit_number }}</td>
-                                    <td>{{ unit.unit_type }}</td>
-                                    <td>{{ render_badge(unit.status, 'success' if unit.status == 'AVAILABLE' else 'warning' if unit.status == 'EN_ROUTE' else 'danger') }}</td>
-                                    <td>{{ unit.location }}</td>
-                                    <td>{{ unit.crew }}</td>
+                                    <td>{{ unit.name }}</td>
+                                    <td>{{ unit.type.name if unit.type else '' }}</td>
+                                    <td>{{ render_badge(unit.status, unit.status_class) }}</td>
+                                    <td>{{ unit.location or '' }}</td>
+                                    <td></td>
                                 </tr>
                                 {% endfor %}
                             </tbody>

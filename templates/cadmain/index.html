@@ -251,13 +251,13 @@ async function openDetail(id) {
 async function assignUnit() {
   const r = await api(`/incidents/${inc.id}/responses`, {method: 'POST',
     body: JSON.stringify({unit_id: parseInt(unitSelect.value), role: roleSelect.value})});
-  if (r.success) openDetail(inc.id); else alert(r.message || 'Assign failed');
+  if (r.success) { openDetail(inc.id); loadUnits(); } else alert(r.message || 'Assign failed');
 }
 
 async function advance(respId, status) {
   const r = await api(`/responses/${respId}/status`, {method: 'PATCH',
     body: JSON.stringify({status})});
-  if (r.success) openDetail(inc.id); else alert(r.message || 'Failed');
+  if (r.success) { openDetail(inc.id); loadUnits(); } else alert(r.message || 'Failed');
 }
 
 async function postUrgent() {
@@ -285,7 +285,7 @@ async function cancelDup() {
   const r = await api(`/incidents/${inc.id}/cancel-duplicate`, {method: 'POST',
     body: JSON.stringify({surviving_incident_id: parseInt(dupSurvivor.value)})});
   if (r.success) { detail.style.display='none'; unitsBoard.style.display='';
-                   loadQueue(); loadOpen(); }
+                   loadUnits(); loadQueue(); loadOpen(); }
   else alert(r.message || 'Failed');
 }
 

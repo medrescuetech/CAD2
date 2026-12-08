@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request, current_app, render_template, send_file, flash, redirect, url_for
 from flask_login import login_required, current_user
-from models import Permission, Incident, Unit, IncidentType, UnitAssignment, IncidentLog, DailyLog, User, AMPDSProtocol, db
+from models import Permission, Incident, Unit, IncidentType, UnitAssignment, IncidentLog, DailyLog, User, AMPDSProtocol, AuditLog, db
 from blueprints.admin import permission_required
 from datetime import datetime, timedelta
 from sqlalchemy import func, desc, asc, and_, or_
@@ -59,6 +59,43 @@ def read_endpoint(limit="120/minute"):
     return decorator
 
 # Helper function to generate PDF from HTML
+
+def _unit_activity(start_time, end_time):
+    """Per-unit incident and response status-change counts for a time window."""
+    from core.models import Response, ChronologyEntry
+    units_data = {}
+
+    def row(unit):
+        return units_data.setdefault(unit.id, {
+            'unit_number': unit.name,
+            'unit_type': unit.type.name if unit.type else 'Unknown',
+            'status_changes': 0,
+            'incidents_assigned': 0,
+        })
+
+    incidents = defaultdict(set)
+    for response in Response.query.filter(
+            Response.assigned_at.between(start_time, end_time)).all():
+        if response.unit:
+            row(response.unit)
+            incidents[response.unit_id].add(response.incident_id)
+    for unit_id, incident_ids in incidents.items():
+        units_data[unit_id]['incidents_assigned'] = len(incident_ids)
+
+    entries = ChronologyEntry.query.filter(
+        ChronologyEntry.entity_type == 'response',
+        ChronologyEntry.occurred_at_utc.between(start_time, end_time)).all()
+    response_ids = {int(e.entity_id) for e in entries
+                    if str(e.entity_id or '').isdigit()}
+    responses = {r.id: r for r in Response.query.filter(
+        Response.id.in_(response_ids)).all()} if response_ids else {}
+    for entry in entries:
+        response = responses.get(int(entry.entity_id)) if str(entry.entity_id or '').isdigit() else None
+        if response and response.unit:
+            row(response.unit)['status_changes'] += 1
+    return sorted(units_data.values(), key=lambda d: d['unit_number'])
+
+
 def generate_pdf(html_content, css_content=None, title="Report"):
     """
     Generate a PDF from HTML content using ReportLab.
@@ -183,8 +220,15 @@ def generate_incident_pdf(incident_id):
         incident_data = incident.to_dict()
         
         # Get unit assignments
-        assignments = UnitAssignment.query.filter_by(incident_id=incident_id).all()
-        assignment_data = [a.to_dict() for a in assignments]
+        from core.models import Response
+        assignment_data = [{
+            'unit_number': r.unit.name if r.unit else r.unit_id,
+            'status': r.status,
+            'assigned_at': r.assigned_at,
+            'arrived_at': r.arrived_scene_at,
+            'cleared_at': r.cleared_at,
+        } for r in Response.query.filter_by(incident_id=incident_id)
+            .order_by(Response.sequence_no).all()]
         
         # Get logs
         logs = IncidentLog.query.filter_by(incident_id=incident_id).order_by(IncidentLog.timestamp).all()
@@ -206,13 +250,13 @@ def generate_incident_pdf(incident_id):
         
         # Render HTML template with incident data
         html_content = render_template(
-            'reports/incident_report.html',
+            'pdf/incident_report.html',
             incident=incident_data,
             assignments=assignment_data,
             logs=log_data,
             protocol=protocol_data,
             generated_at=datetime.utcnow(),
-            generated_by=current_user.full_name()
+            generated_by=current_user.full_name
         )
         
         # Generate PDF from HTML
@@ -306,7 +350,7 @@ def export_incidents_csv():
         # Add incident data
         for incident in incidents:
             incident_type = IncidentType.query.get(incident.incident_type_id).name if incident.incident_type_id else 'Unknown'
-            created_by = User.query.get(incident.created_by_id).full_name() if incident.created_by_id else 'System'
+            created_by = User.query.get(incident.created_by_id).full_name if incident.created_by_id else 'System'
             
             writer.writerow({
                 'Incident Number': incident.incident_number,
@@ -995,14 +1039,15 @@ def generate_unit_activity_visualization():
             end_date = datetime.utcnow()
             
         # Build query for unit assignments in date range
-        query = UnitAssignment.query.filter(
-            UnitAssignment.dispatched_at >= start_date,
-            UnitAssignment.dispatched_at <= end_date
+        from core.models import Response
+        query = Response.query.filter(
+            Response.assigned_at >= start_date,
+            Response.assigned_at <= end_date
         )
         
         # Filter by unit if provided
         if unit_id:
-            query = query.filter(UnitAssignment.unit_id == unit_id)
+            query = query.filter(Response.unit_id == unit_id)
             
         assignments = query.all()
         
@@ -1063,8 +1108,8 @@ def generate_unit_activity_visualization():
             # Group by day
             date_groups = defaultdict(int)
             for assignment in assignments:
-                if assignment.dispatched_at:
-                    date_key = assignment.dispatched_at.strftime('%Y-%m-%d')
+                if assignment.assigned_at:
+                    date_key = assignment.assigned_at.strftime('%Y-%m-%d')
                     date_groups[date_key] += 1
                     
             # Sort by date
@@ -1145,7 +1190,7 @@ def generate_daily_log_pdf():
             log_dict = log.to_dict()
             # Add user name
             if log.user:
-                log_dict['user_name'] = log.user.full_name()
+                log_dict['user_name'] = log.user.full_name
             else:
                 log_dict['user_name'] = 'Unknown'
             log_data.append(log_dict)
@@ -1165,7 +1210,7 @@ def generate_daily_log_pdf():
             date=report_date.strftime('%Y-%m-%d'),
             shift=shift if shift else 'All Shifts',
             generated_at=datetime.utcnow(),
-            generated_by=current_user.full_name()
+            generated_by=current_user.full_name
         )
         
         # Generate PDF from HTML
@@ -1248,7 +1293,7 @@ def export_daily_logs_csv():
         
         # Add log data
         for log in logs:
-            user = User.query.get(log.user_id).full_name() if log.user_id else 'Unknown'
+            user = User.query.get(log.user_id).full_name if log.user_id else 'Unknown'
             
             writer.writerow({
                 'Date': log.date.strftime('%Y-%m-%d') if log.date else '',
@@ -1313,7 +1358,7 @@ def generate_and_save_daily_report():
             log_dict = log.to_dict()
             # Add user name
             if log.user:
-                log_dict['user_name'] = log.user.full_name()
+                log_dict['user_name'] = log.user.full_name
             else:
                 log_dict['user_name'] = 'Unknown'
             log_data.append(log_dict)
@@ -1372,7 +1417,7 @@ def generate_and_save_daily_report():
             
             for incident in incidents:
                 incident_type = IncidentType.query.get(incident.incident_type_id).name if incident.incident_type_id else 'Unknown'
-                created_by = User.query.get(incident.created_by_id).full_name() if incident.created_by_id else 'System'
+                created_by = User.query.get(incident.created_by_id).full_name if incident.created_by_id else 'System'
                 
                 writer.writerow({
                     'Incident Number': incident.incident_number,
@@ -1508,7 +1553,7 @@ def trigger_daily_report_generation():
             log_dict = log.to_dict()
             # Add user name
             if log.user:
-                log_dict['user_name'] = log.user.full_name()
+                log_dict['user_name'] = log.user.full_name
             else:
                 log_dict['user_name'] = 'Unknown'
             log_data.append(log_dict)
@@ -1524,7 +1569,7 @@ def trigger_daily_report_generation():
             date=yesterday.strftime('%Y-%m-%d'),
             shift='All Shifts',
             generated_at=datetime.utcnow(),
-            generated_by=current_user.full_name()
+            generated_by=current_user.full_name
         )
         
         # Generate PDF from HTML
@@ -1631,60 +1676,7 @@ def generate_daily_log_pdf_alt():
             else:
                 item['percentage'] = 0
         
-        # Get unit activity
-        unit_assignments = UnitAssignment.query.filter(
-            UnitAssignment.created_at.between(start_time, end_time)
-        ).all()
-        
-        unit_status_changes = UnitStatusLog.query.filter(
-            UnitStatusLog.created_at.between(start_time, end_time)
-        ).all()
-        
-        # Organize unit activity by unit
-        units_data = {}
-        
-        # Count incident assignments by unit
-        for assignment in unit_assignments:
-            unit = Unit.query.get(assignment.unit_id)
-            if not unit:
-                continue
-                
-            if unit.id in units_data:
-                units_data[unit.id]['incidents_assigned'] += 1
-            else:
-                unit_type = UnitType.query.get(unit.unit_type_id)
-                unit_type_name = unit_type.name if unit_type else 'Unknown'
-                
-                units_data[unit.id] = {
-                    'unit_id': unit.id,
-                    'unit_number': unit.unit_number,
-                    'unit_type': unit_type_name,
-                    'incidents_assigned': 1,
-                    'status_changes': 0
-                }
-        
-        # Count status changes by unit
-        for status_change in unit_status_changes:
-            if status_change.unit_id in units_data:
-                units_data[status_change.unit_id]['status_changes'] += 1
-            else:
-                unit = Unit.query.get(status_change.unit_id)
-                if not unit:
-                    continue
-                    
-                unit_type = UnitType.query.get(unit.unit_type_id)
-                unit_type_name = unit_type.name if unit_type else 'Unknown'
-                
-                units_data[status_change.unit_id] = {
-                    'unit_id': unit.id,
-                    'unit_number': unit.unit_number,
-                    'unit_type': unit_type_name,
-                    'incidents_assigned': 0,
-                    'status_changes': 1
-                }
-        
-        # Convert to list for the template
-        unit_activity = list(units_data.values())
+        unit_activity = _unit_activity(start_time, end_time)
         
         # Get system logs
         system_logs = AuditLog.query.filter(
@@ -1695,7 +1687,7 @@ def generate_daily_log_pdf_alt():
         system_logs_data = []
         for log in system_logs:
             user = User.query.get(log.user_id)
-            user_name = user.full_name() if user else 'System'
+            user_name = user.full_name if user else 'System'
             
             system_logs_data.append({
                 'id': log.id,
@@ -1717,7 +1709,7 @@ def generate_daily_log_pdf_alt():
             unit_activity=unit_activity,
             system_logs=system_logs_data,
             generated_at=datetime.utcnow(),
-            generated_by=current_user.full_name()
+            generated_by=current_user.full_name
         )
         
         # Generate PDF from HTML
@@ -1796,7 +1788,7 @@ def generate_daily_log_csv():
             incident_type_name = incident_type.name if incident_type else 'Unknown'
             
             created_by = User.query.get(incident.created_by_id)
-            created_by_name = created_by.full_name() if created_by else 'System'
+            created_by_name = created_by.full_name if created_by else 'System'
             
             writer.writerow({
                 'Incident Number': incident.incident_number,
@@ -1823,60 +1815,8 @@ def generate_daily_log_csv():
         # Write a separator row
         unit_writer.writerow({fieldname: 'UNIT ACTIVITY' for fieldname in unit_fieldnames})
         
-        # Get unit assignments and status changes
-        unit_assignments = UnitAssignment.query.filter(
-            UnitAssignment.created_at.between(start_time, end_time)
-        ).all()
-        
-        unit_status_changes = UnitStatusLog.query.filter(
-            UnitStatusLog.created_at.between(start_time, end_time)
-        ).all()
-        
-        # Organize unit activity by unit
-        units_data = {}
-        
-        # Count incident assignments by unit
-        for assignment in unit_assignments:
-            unit = Unit.query.get(assignment.unit_id)
-            if not unit:
-                continue
-                
-            if unit.id in units_data:
-                units_data[unit.id]['incidents_assigned'] += 1
-            else:
-                unit_type = UnitType.query.get(unit.unit_type_id)
-                unit_type_name = unit_type.name if unit_type else 'Unknown'
-                
-                units_data[unit.id] = {
-                    'unit_id': unit.id,
-                    'unit_number': unit.unit_number,
-                    'unit_type': unit_type_name,
-                    'incidents_assigned': 1,
-                    'status_changes': 0
-                }
-        
-        # Count status changes by unit
-        for status_change in unit_status_changes:
-            if status_change.unit_id in units_data:
-                units_data[status_change.unit_id]['status_changes'] += 1
-            else:
-                unit = Unit.query.get(status_change.unit_id)
-                if not unit:
-                    continue
-                    
-                unit_type = UnitType.query.get(unit.unit_type_id)
-                unit_type_name = unit_type.name if unit_type else 'Unknown'
-                
-                units_data[status_change.unit_id] = {
-                    'unit_id': unit.id,
-                    'unit_number': unit.unit_number,
-                    'unit_type': unit_type_name,
-                    'incidents_assigned': 0,
-                    'status_changes': 1
-                }
-        
         # Write unit activity data
-        for unit_id, data in units_data.items():
+        for data in _unit_activity(start_time, end_time):
             unit_writer.writerow({
                 'Unit Number': data['unit_number'],
                 'Unit Type': data['unit_type'],

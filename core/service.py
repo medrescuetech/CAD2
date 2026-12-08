@@ -682,6 +682,57 @@ def escalate_to_main(incident_id, mode, reason, actor, session=None):
 # Responses and unit progression
 # ---------------------------------------------------------------------------
 
+UNIT_STATUS_FOR_RESPONSE = {
+    Response.STATUS_ASSIGNED: 'assigned',
+    Response.STATUS_DISPATCHED: 'assigned',
+    Response.STATUS_ACKNOWLEDGED: 'acknowledged',
+    Response.STATUS_EN_ROUTE: 'en_route',
+    Response.STATUS_ARRIVED_SCENE: 'on_scene',
+    Response.STATUS_DEPARTED_SCENE: 'departed_scene',
+    Response.STATUS_ARRIVED_DESTINATION: 'at_destination',
+}
+_BUSY_UNIT_STATUSES = set(UNIT_STATUS_FOR_RESPONSE.values()) | {
+    'dispatched', 'busy', 'responding', 'returning', 'clear'}
+
+
+def sync_unit_status(unit, session=None):
+    """Derive a unit's board status from its active responses.
+
+    A unit with no active response is released to 'available' unless an
+    operator set a non-operational status (e.g. out_of_service).
+    """
+    if unit is None:
+        return
+    sess = session or db.session
+    sess.flush()
+    latest = (sess.query(Response)
+              .filter(Response.unit_id == unit.id,
+                      Response.status.notin_(Response.TERMINAL_STATES))
+              .order_by(Response.updated_at.desc(), Response.id.desc())
+              .first())
+    if latest:
+        unit.status = UNIT_STATUS_FOR_RESPONSE.get(latest.status, 'assigned')
+    elif (unit.status or '').strip().lower().replace(' ', '_') in _BUSY_UNIT_STATUSES:
+        unit.status = 'available'
+
+
+def release_incident_responses(incident_id, actor, reason, session=None):
+    """Terminate every active response on an incident, freeing its units."""
+    sess = session or db.session
+    active = (Response.query.filter_by(incident_id=incident_id)
+              .filter(Response.status.notin_(Response.TERMINAL_STATES)).all())
+    for response in active:
+        allowed = Response.PROGRESSION.get(response.status, ())
+        target = next((s for s in (Response.STATUS_CLEAR,
+                                   Response.STATUS_CANCELLED,
+                                   Response.STATUS_DEALLOCATED)
+                       if s in allowed), Response.STATUS_CLEAR)
+        update_response_status(response.id, target, actor, reason=reason,
+                               retrospective=target not in allowed,
+                               session=sess)
+    return active
+
+
 def assign_unit(incident_id, unit_id, actor, role='primary', session=None):
     """Assign a unit: creates a Response with its own lifecycle (design 9.2)."""
     sess = session or db.session
@@ -712,9 +763,7 @@ def assign_unit(incident_id, unit_id, actor, role='primary', session=None):
     sess.add(response)
     if incident.lifecycle_status in ('NEW', 'PENDING'):
         incident.lifecycle_status = 'ASSIGNED'
-    if unit.status != 'assigned':
-        unit.status = 'assigned'
-    sess.flush()
+    sync_unit_status(unit, session=sess)
     _chron(CA.UNIT_ASSIGNED, incident_id=incident.id,
            entity_type='response', entity_id=response.id, actor=actor,
            session=sess,
@@ -761,6 +810,7 @@ def update_response_status(response_id, new_status, actor, reason=None,
     if new_status in Response.TERMINAL_STATES:
         response.cleared_at = response.cleared_at or datetime.utcnow()
     response.updated_at = datetime.utcnow()
+    sync_unit_status(response.unit, session=sess)
 
     action = CA.UNIT_STATUS_CHANGED
     if new_status == Response.STATUS_DISPATCHED:
@@ -967,6 +1017,10 @@ def cancel_as_duplicate(incident_id, surviving_id, actor, reason=None,
         raise ConflictError('Incident already cancelled as duplicate')
     link_incidents(incident_id, surviving_id, IncidentLink.REL_DUPLICATE,
                    actor=actor, reason=reason, session=sess)
+    release_incident_responses(
+        incident.id, actor,
+        reason=f'Incident cancelled as duplicate of {surviving_id}',
+        session=sess)
     old_status = incident.lifecycle_status
     incident.lifecycle_status = 'DUPLICATE_CANCELLED'
     incident.status = Incident.STATUS_CLOSED

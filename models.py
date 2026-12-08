@@ -501,6 +501,36 @@ class Unit(db.Model):
     location_rel = db.relationship('Location', back_populates='units')
     assignments = db.relationship('UnitAssignment', back_populates='unit')
 
+    OUT_OF_SERVICE_STATUSES = ('out_of_service', 'out of service')
+    STATUS_CLASSES = {
+        'available': 'success',
+        'assigned': 'warning',
+        'acknowledged': 'warning',
+        'en_route': 'info',
+        'on_scene': 'primary',
+        'departed_scene': 'primary',
+        'at_destination': 'primary',
+        'out_of_service': 'secondary',
+    }
+
+    @property
+    def status_key(self):
+        return (self.status or 'available').strip().lower().replace(' ', '_')
+
+    @property
+    def status_class(self):
+        return self.STATUS_CLASSES.get(self.status_key, 'danger')
+
+    @property
+    def is_available(self):
+        return self.status_key == 'available'
+
+    @classmethod
+    def in_service(cls):
+        return cls.query.filter(db.or_(
+            cls.status.is_(None),
+            db.func.lower(cls.status).notin_(cls.OUT_OF_SERVICE_STATUSES)))
+
     def __repr__(self):
         return f'<Unit {self.name}>'
 
@@ -526,49 +556,6 @@ class IncidentQuery(db.Query):
         if isinstance(ident, (int, float, str)):
             return self.filter(Incident.id == ident).first()
         return super(IncidentQuery, self).get(ident)
-    
-    def all(self):
-        # Define the specific columns we want to select
-        query = self.with_entities(
-            Incident.id,
-            Incident.incident_number,
-            Incident.priority,
-            Incident.status,
-            Incident.location,
-            Incident.location_id,
-            Incident.latitude,
-            Incident.longitude,
-            Incident.caller,
-            Incident.callback_number,
-            Incident.description,
-            Incident.ampds_code,
-            Incident.ampds_data,
-            Incident.resolution,
-            Incident.created_at,
-            Incident.updated_at,
-            Incident.created_by_id,
-            Incident.updated_by_id,
-            # Ecosystem columns added for the shared core (PR #2)
-            Incident.incident_uuid,
-            Incident.owning_application,
-            Incident.event_workspace_id,
-            Incident.event_location_id,
-            Incident.lifecycle_status,
-            Incident.escalation_mode,
-            Incident.escalated_at,
-            Incident.responsible_user_id,
-            Incident.row_version,
-            Incident.closed_at,
-            Incident.closed_by_id,
-            Incident.closure_outcome,
-            Incident.urgent_update,
-        )
-        # Call the base implementation of all() directly from SQLAlchemy's Query class
-        return db.Query.all(query)
-    
-    def count(self):
-        # Custom count to avoid using incident_type_id
-        return db.session.query(func.count(Incident.id)).scalar()
 
 class Incident(db.Model):
     """Incident model."""
@@ -803,12 +790,22 @@ class Incident(db.Model):
         """Convert incident to dictionary for JSON responses."""
         assigned_units = []
         for assignment in self.unit_assignments:
-            if not assignment.cleared:
+            if assignment.cleared_at is None and assignment.unit:
                 assigned_units.append({
                     'id': assignment.unit.id,
                     'name': assignment.unit.name,
                     'status': assignment.unit.status,
                     'assigned_at': assignment.dispatched_at.isoformat() if assignment.dispatched_at else None
+                })
+        from core.models import Response
+        for response in Response.query.filter_by(incident_id=self.id).filter(
+                Response.status.notin_(Response.TERMINAL_STATES)):
+            if response.unit:
+                assigned_units.append({
+                    'id': response.unit.id,
+                    'name': response.unit.name,
+                    'status': response.unit.status,
+                    'assigned_at': response.assigned_at.isoformat() if response.assigned_at else None
                 })
                 
         logs = []
@@ -865,6 +862,7 @@ class Incident(db.Model):
             'row_version': self.row_version,
             'closed_at': self.closed_at.isoformat() if self.closed_at else None,
             'closure_outcome': self.closure_outcome,
+            'escalated_at': self.escalated_at.isoformat() if self.escalated_at else None,
             'urgent_update': self.urgent_update,
             'assigned_units': assigned_units,
             'logs': logs
@@ -972,7 +970,7 @@ class DailyLog(db.Model):
             'date': self.date.strftime('%Y-%m-%d') if self.date else None,
             'shift': self.shift,
             'user_id': self.user_id,
-            'user': self.user_ref.full_name() if self.user_ref else None,
+            'user': self.user_ref.full_name if self.user_ref else None,
             'notes': self.notes,
             'created_at': self.created_at.strftime('%Y-%m-%d %H:%M:%S') if self.created_at else None,
             'updated_at': self.updated_at.strftime('%Y-%m-%d %H:%M:%S') if self.updated_at else None,
@@ -1022,7 +1020,7 @@ class DailyLogEntry(db.Model):
             'id': self.id,
             'log_id': self.log_id,
             'user_id': self.user_id,
-            'user_name': self.user.full_name() if self.user else None,
+            'user_name': self.user.full_name if self.user else None,
             'timestamp': self.timestamp.strftime('%Y-%m-%d %H:%M:%S') if self.timestamp else None,
             'type': self.type,
             'text': self.text,
