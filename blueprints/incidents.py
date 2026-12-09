@@ -15,6 +15,7 @@ from models import db, Incident, IncidentType, IncidentLog, UnitAssignment, Unit
 from utils.decorators import permission_required
 from utils.security import secure_endpoint
 from utils.audit_log import log_audit_event, AuditCategory, AuditSeverity
+from core import service
 from sqlalchemy import desc, or_
 import datetime
 import json
@@ -171,7 +172,7 @@ def create_incident():
         # Audit log
         log_audit_event(
             user_id=current_user.id,
-            category=AuditCategory.INCIDENT,
+            category=AuditCategory.DATA_MODIFICATION,
             action="create",
             resource_id=str(incident.id),
             resource_type="Incident",
@@ -200,21 +201,25 @@ def create_incident():
 def update_incident(incident_id):
     """Update an existing incident."""
     incident = Incident.query.get_or_404(incident_id)
-    data = request.get_json()
-    
+    data = request.get_json(silent=True) or {}
+    status = data.get('status', incident.status)
+    if status != incident.status and (
+        incident.status == Incident.STATUS_CLOSED
+        or status not in (Incident.STATUS_OPEN, Incident.STATUS_PENDING)
+    ):
+        return jsonify({
+            'success': False,
+            'message': 'Use the status or reopen endpoint for this transition'
+        }), 400
+
     try:
-        # Save original state for logging
-        original_data = incident.to_dict()
-        
         # Update fields
+        incident.status = status
         if 'incident_type_id' in data:
             incident.incident_type_id = data['incident_type_id']
         
         if 'priority' in data:
             incident.set_priority(data['priority'])
-        
-        if 'status' in data:
-            incident.status = data['status']
         
         if 'location' in data:
             incident.location = data['location']
@@ -249,26 +254,13 @@ def update_incident(incident_id):
         # Track who updated it
         incident.updated_by_id = current_user.id
         
-        db.session.commit()
-        
-        # Create log entry for update
-        log_entry = IncidentLog(
-            incident_id=incident.id,
-            user_id=current_user.id,
-            message="Incident updated",
-            action="update",
-            data=json.dumps({
-                'before': original_data,
-                'after': incident.to_dict()
-            })
-        )
-        db.session.add(log_entry)
+        incident.add_log_entry('Incident updated', current_user.id)
         db.session.commit()
         
         # Audit log
         log_audit_event(
             user_id=current_user.id,
-            category=AuditCategory.INCIDENT,
+            category=AuditCategory.DATA_MODIFICATION,
             action="update",
             resource_id=str(incident.id),
             resource_type="Incident",
@@ -316,40 +308,35 @@ def update_incident_status(incident_id):
         }), 400
     
     try:
-        # Update status
-        incident.status = new_status
-        
-        # If closing, require resolution
         if new_status == Incident.STATUS_CLOSED:
+            if not current_user.can(Permission.CLOSE_INCIDENT):
+                return jsonify({'success': False, 'message': 'Permission denied'}), 403
             if not data.get('resolution'):
                 return jsonify({
                     'success': False,
                     'message': 'Resolution is required when closing an incident'
                 }), 400
-            incident.resolution = data['resolution']
-        
+            service.close_incident(
+                incident.id, data.get('outcome') or 'resolved_on_scene',
+                data['resolution'], actor=current_user)
+        elif old_status == Incident.STATUS_CLOSED:
+            return jsonify({
+                'success': False,
+                'message': 'Use the reopen endpoint to reopen an incident'
+            }), 409
+        else:
+            incident.status = new_status
+
         incident.updated_by_id = current_user.id
-        db.session.commit()
-        
-        # Create log entry
-        log_entry = IncidentLog(
-            incident_id=incident.id,
-            user_id=current_user.id,
-            message=f"Status changed from {old_status} to {new_status}",
-            action="status_change",
-            data=json.dumps({
-                'from': old_status,
-                'to': new_status,
-                'resolution': data.get('resolution') if new_status == Incident.STATUS_CLOSED else None
-            })
-        )
-        db.session.add(log_entry)
+        incident.add_log_entry(
+            f'Status changed from {old_status} to {new_status}',
+            current_user.id, type='status')
         db.session.commit()
         
         # Audit log
         log_audit_event(
             user_id=current_user.id,
-            category=AuditCategory.INCIDENT,
+            category=AuditCategory.DATA_MODIFICATION,
             action="status_change",
             resource_id=str(incident.id),
             resource_type="Incident",
@@ -363,6 +350,9 @@ def update_incident_status(incident_id):
             'incident': incident.to_dict()
         })
         
+    except service.CoreError as exc:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': str(exc)}), exc.status
     except Exception as e:
         db.session.rollback()
         current_app.logger.error(f"Error updating incident status: {str(e)}")
@@ -460,7 +450,7 @@ def assign_unit(incident_id):
         # Audit log
         log_audit_event(
             user_id=current_user.id,
-            category=AuditCategory.INCIDENT,
+            category=AuditCategory.DATA_MODIFICATION,
             action="unit_assigned",
             resource_id=str(incident.id),
             resource_type="Incident",
@@ -519,7 +509,7 @@ def unassign_unit(incident_id, unit_id):
         # Audit log
         log_audit_event(
             user_id=current_user.id,
-            category=AuditCategory.INCIDENT,
+            category=AuditCategory.DATA_MODIFICATION,
             action="unit_unassigned",
             resource_id=str(incident_id),
             resource_type="Incident",

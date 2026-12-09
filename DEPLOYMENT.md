@@ -14,6 +14,11 @@ SECRET_KEY=<random-64-hex> FLASK_ENV=production PORT=5000 ./venv/bin/python run_
 `SECRET_KEY` is mandatory in production (startup aborts without it).
 The database is created and seeded (admin user, code sets) on first boot.
 
+Back up an existing database before upgrading. On startup CAD2 adds the
+shared-core incident columns and backfills incident identifiers and lifecycle
+states. The first startup needs permission to alter the incidents table and
+create indexes.
+
 ## Environment variables
 
 | Variable | Required | Default | Purpose |
@@ -24,6 +29,7 @@ The database is created and seeded (admin user, code sets) on first boot.
 | `PORT` | no | `5000` | listen port |
 | `BASE_URL` | no | — | external URL for links in notifications |
 | `CAD_MAP_ENABLED` | no | off | `1` enables the map panel on CAD Main |
+| `CAD_CONSOLE_RATELIMIT` | no | `900 per hour` | per-operator limit for each CAD Main polling endpoint |
 | `PCR_ENABLED` | no | off | `1` enables PCR push integration |
 | `PCR_CLIENT` | w/ PCR | — | `{client}` path segment at pcr.akgmed.org |
 | `PCR_API_KEY` | w/ PCR | — | `pcrk_<keyid>_<secret>` |

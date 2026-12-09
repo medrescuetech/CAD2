@@ -106,6 +106,7 @@
 </div>
 
 <script>
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 const api = (p, o={}) => fetch('/api/core' + p, {
   headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf,
@@ -119,8 +120,8 @@ async function loadWs() {
   for (const e of r.events || []) {
     const li = document.createElement('li');
     li.className = 'list-group-item list-group-item-action';
-    li.innerHTML = `<b>${e.code}</b> ${e.name}
-      <span class="st st-${(e.status||'').toLowerCase()} float-end">${e.status}</span>`;
+    li.innerHTML = `<b>${esc(e.code)}</b> ${esc(e.name)}
+      <span class="st st-${esc((e.status||'').toLowerCase())} float-end">${esc(e.status)}</span>`;
     li.onclick = () => selectWs(e);
     ul.appendChild(li);
   }
@@ -153,9 +154,9 @@ async function importPack() {
                       {method: 'POST', body: JSON.stringify({csv: packCsv.value})});
   if (!r.success) { packPreview.textContent = r.message || 'Failed'; return; }
   const p = r.preview;
-  packPreview.innerHTML = `Staged pack #${r.pack.id}: ${p.create} locations, ${p.rejected} rejected` +
-    (p.errors && p.errors.length ? ` — errors: ${p.errors.join('; ')}` : '') +
-    ` <button class="btn btn-success btn-sm" onclick="activatePack(${r.pack.id})">Activate</button>`;
+  packPreview.innerHTML = `Staged pack #${esc(r.pack.id)}: ${esc(p.create)} locations, ${esc(p.rejected)} rejected` +
+    (p.errors && p.errors.length ? ` — errors: ${esc(p.errors.join('; '))}` : '') +
+    ` <button class="btn btn-success btn-sm" onclick="activatePack(${esc(r.pack.id)})">Activate</button>`;
 }
 
 async function activatePack(id) {
@@ -169,8 +170,8 @@ async function loadLocations() {
   const tb = document.querySelector('#locTable tbody');
   tb.innerHTML = '';
   for (const l of r.locations || [])
-    tb.innerHTML += `<tr><td>${l.location_key||''}</td><td>${l.location_name||''}</td>
-      <td>${l.map_reference||''}</td><td>${l.response_area||''}</td></tr>`;
+    tb.innerHTML += `<tr><td>${esc(l.location_key||'')}</td><td>${esc(l.location_name||'')}</td>
+      <td>${esc(l.map_reference||'')}</td><td>${esc(l.response_area||'')}</td></tr>`;
 }
 
 async function loadRules() {
@@ -178,9 +179,9 @@ async function loadRules() {
   const tb = document.querySelector('#ruleTable tbody');
   tb.innerHTML = '';
   for (const ru of r.rules || [])
-    tb.innerHTML += `<tr><td>${ru.response_area||''}</td><td>${ru.map_reference||''}</td>
-      <td>${ru.primary_responder||''}</td><td>${ru.secondary_responder||''}</td>
-      <td>${ru.active ? `<button class="btn btn-outline-danger btn-sm" onclick="delRule(${ru.id})">Off</button>` : 'off'}</td></tr>`;
+    tb.innerHTML += `<tr><td>${esc(ru.response_area||'')}</td><td>${esc(ru.map_reference||'')}</td>
+      <td>${esc(ru.primary_responder||'')}</td><td>${esc(ru.secondary_responder||'')}</td>
+      <td>${ru.active ? `<button class="btn btn-outline-danger btn-sm" onclick="delRule(${esc(ru.id)})">Off</button>` : 'off'}</td></tr>`;
 }
 
 async function addRule() {
@@ -212,15 +213,15 @@ async function loadIncidents() {
   const tb = document.querySelector('#incTable tbody');
   tb.innerHTML = '';
   for (const i of r.incidents || [])
-    tb.innerHTML += `<tr><td>${i.id}</td><td>${i.location||''}</td>
-      <td><span class="st st-${(i.lifecycle_status||i.status||'').toLowerCase()}">${i.lifecycle_status||i.status}</span></td>
-      <td class="pri-${String(i.priority).toLowerCase()}">${i.priority}</td>
-      <td><select class="form-select form-select-sm d-inline w-auto" id="esc-${i.id}">
+    tb.innerHTML += `<tr><td>${esc(i.id)}</td><td>${esc(i.location||'')}</td>
+      <td><span class="st st-${esc((i.lifecycle_status||i.status||'').toLowerCase())}">${esc(i.lifecycle_status||i.status)}</span></td>
+      <td class="pri-${esc(String(i.priority).toLowerCase())}">${esc(i.priority)}</td>
+      <td><select class="form-select form-select-sm d-inline w-auto" id="esc-${esc(i.id)}">
         <option value="MAIN_LEAD">Main lead</option>
         <option value="FULL_TRANSFER">Full transfer</option>
         <option value="SHARED_MAJOR">Shared major</option></select>
       <button class="btn btn-outline-warning btn-sm"
-        onclick="escalate(${i.id})">Escalate</button></td></tr>`;
+        onclick="escalate(${esc(i.id)})">Escalate</button></td></tr>`;
 }
 
 async function escalate(id) {

@@ -78,7 +78,6 @@ class CSVHandler:
         try:
             reader = csv.DictReader(file)
             required_fields = ['username', 'email']
-            optional_fields = ['first_name', 'last_name', 'role', 'active', 'password']
 
             if not reader.fieldnames or not all(field in reader.fieldnames for field in required_fields):
                 return {'error': f'Missing required fields. Required: {", ".join(required_fields)}'}
@@ -99,41 +98,41 @@ class CSVHandler:
                         errors.append(f'Row {reader.line_num}: Invalid email format')
                         continue
 
-                    # Resolve role (optional, case-insensitive); fall back to the first role
-                    role = None
-                    if row.get('role'):
+                    user = User.query.filter_by(username=row['username']).first()
+                    email_owner = User.query.filter_by(email=row['email']).first()
+                    if email_owner and email_owner != user:
+                        errors.append(f'Row {reader.line_num}: Email "{row["email"]}" already used by "{email_owner.username}"')
+                        continue
+
+                    role_name = (row.get('role') or '').strip()
+                    role = user.role if user else None
+                    if role_name:
                         role = Role.query.filter(
-                            db.func.lower(Role.name) == row['role'].strip().lower()
+                            db.func.lower(Role.name) == role_name.lower()
                         ).first()
                         if not role:
-                            errors.append(f'Row {reader.line_num}: Invalid role "{row["role"]}"')
+                            errors.append(f'Row {reader.line_num}: Invalid role "{role_name}"')
                             continue
-                    if not role:
-                        role = Role.query.order_by(Role.id).first()
-                        if not role:
-                            errors.append(f'Row {reader.line_num}: No roles configured')
-                            continue
+                    elif user is None:
+                        errors.append(f'Row {reader.line_num}: Role is required for new users')
+                        continue
 
-                    # Convert active to boolean (default true)
-                    active = str(row.get('active', 'true')).lower() in ('true', '1', 'yes', 'y')
-
-                    # Find or create user
-                    user = User.query.filter_by(username=row['username']).first()
-
+                    active = row.get('active')
+                    password = row.get('password')
                     if user:
                         # Update existing user
                         user.email = row['email']
                         user.first_name = row.get('first_name') or user.first_name
                         user.last_name = row.get('last_name') or user.last_name
                         user.role = role
-                        user.active = active
-                        if row.get('password'):
-                            user.set_password(row['password'])
+                        if active:
+                            user.active = active.strip().lower() in ('true', '1', 'yes', 'y')
+                        if password and password.strip():
+                            user.set_password(password)
                         updated += 1
                     else:
-                        email_owner = User.query.filter_by(email=row['email']).first()
-                        if email_owner:
-                            errors.append(f'Row {reader.line_num}: Email "{row["email"]}" already used by "{email_owner.username}"')
+                        if not password or not password.strip():
+                            errors.append(f'Row {reader.line_num}: Password is required for new users')
                             continue
                         user = User(
                             username=row['username'],
@@ -141,8 +140,8 @@ class CSVHandler:
                             first_name=row.get('first_name', ''),
                             last_name=row.get('last_name', ''),
                             role=role,
-                            active=active,
-                            password=row.get('password') or 'cadsystem'
+                            active=(active or 'true').strip().lower() in ('true', '1', 'yes', 'y'),
+                            password=password
                         )
                         db.session.add(user)
                         added += 1

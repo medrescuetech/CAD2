@@ -794,6 +794,18 @@ class ChronologyEntry(db.Model):
                 if self.sensitive_payload_json else None)
 
     def to_dict(self, include_sensitive=False):
+        payload = self.payload()
+        sensitive_payload = self.sensitive_payload()
+        # Older intake entries predate sensitive payloads. Redact at read time
+        # to retain the original entry and its audit hash.
+        if self.entity_type == 'intake':
+            if (self.action_type == 'field_changed'
+                    and payload.get('field') in ('caller_name', 'callback_number')
+                    and not sensitive_payload):
+                sensitive_payload = {key: payload.get(key) for key in ('before', 'after')}
+                payload.update(before='***', after='***')
+            if 'callback_number' in payload:
+                sensitive_payload = {'callback_number': payload.pop('callback_number')}
         result = {
             'id': self.id,
             'incident_id': self.incident_id,
@@ -812,7 +824,7 @@ class ChronologyEntry(db.Model):
             'entity_type': self.entity_type,
             'entity_id': self.entity_id,
             'summary_text': self.summary_text,
-            'payload': self.payload(),
+            'payload': payload,
             'severity': self.severity,
             'correlation_id': self.correlation_id,
             'corrects_entry_id': self.corrects_entry_id,
@@ -820,7 +832,7 @@ class ChronologyEntry(db.Model):
             'prior_entry_hash': self.prior_entry_hash,
         }
         if include_sensitive:
-            result['sensitive_payload'] = self.sensitive_payload()
+            result['sensitive_payload'] = sensitive_payload
         return result
 
 

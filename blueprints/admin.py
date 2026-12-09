@@ -1,7 +1,8 @@
 from flask import Blueprint, render_template, abort, redirect, url_for, flash, request, jsonify, current_app, make_response, send_file, Response
 from flask_login import login_required, current_user
 from models import Permission, User, Role, Location, Unit, UnitType, Incident, SystemSetting, PickupPoint, AMPDSProtocol, APIKey
-from extensions import db, socketio
+from extensions import db, limiter, socketio
+from utils.rate_limiting import console_rate_limit, get_operator_limiter_key
 from functools import wraps
 import logging
 import json
@@ -1847,6 +1848,7 @@ def update_user(username):
 @admin.route('/api/units', methods=['GET'])
 @login_required
 @permission_required_ajax(Permission.VIEW_UNITS)
+@limiter.limit(console_rate_limit, key_func=get_operator_limiter_key)
 def get_units():
     """Get all units for admin management."""
     try:

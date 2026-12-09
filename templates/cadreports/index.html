@@ -41,6 +41,7 @@
   </div>
 </div>
 <script>
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 const api = p => fetch('/api/core' + p, {headers: {'X-CSRF-Token': csrf}}).then(r => r.json());
 
@@ -66,12 +67,12 @@ async function load() {
   rows.innerHTML = '';
   empty.style.display = list.length ? 'none' : '';
   for (const i of list)
-    rows.innerHTML += `<tr><td>${i.id}</td><td>${i.incident_number||''}</td>
-      <td class="pri-${String(i.priority||'').toLowerCase()}">${i.priority||''}</td>
-      <td><span class="st st-${(i.lifecycle_status||'').toLowerCase()}">${i.lifecycle_status||''}</span></td>
-      <td>${i.owning_application||''}</td><td>${i.location||''}</td>
-      <td>${i.caller||''}</td>
-      <td>${(i.created_at||'').slice(0,16)}</td><td>${(i.closed_at||'').slice(0,16)}</td></tr>`;
+    rows.innerHTML += `<tr><td>${esc(i.id)}</td><td>${esc(i.incident_number||'')}</td>
+      <td class="pri-${esc(String(i.priority||'').toLowerCase())}">${esc(i.priority||'')}</td>
+      <td><span class="st st-${esc((i.lifecycle_status||'').toLowerCase())}">${esc(i.lifecycle_status||'')}</span></td>
+      <td>${esc(i.owning_application||'')}</td><td>${esc(i.location||'')}</td>
+      <td>${esc(i.caller||'')}</td>
+      <td>${esc((i.created_at||'').slice(0,16))}</td><td>${esc((i.closed_at||'').slice(0,16))}</td></tr>`;
 }
 load();
 </script>

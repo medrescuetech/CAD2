@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, desc, asc, and_, or_
 import pandas as pd
 import io
-import csv
+from utils.csv_export import SpreadsheetDictWriter
 import tempfile
 import json
 import os
@@ -344,7 +344,7 @@ def export_incidents_csv():
             'AMPDS Code', 'Created At', 'Created By', 'Updated At'
         ]
         
-        writer = csv.DictWriter(csv_output, fieldnames=fieldnames)
+        writer = SpreadsheetDictWriter(csv_output, fieldnames=fieldnames)
         writer.writeheader()
         
         # Add incident data
@@ -1288,7 +1288,7 @@ def export_daily_logs_csv():
         csv_output = io.StringIO()
         fieldnames = ['Date', 'Shift', 'User', 'Notes', 'Created At', 'Updated At']
         
-        writer = csv.DictWriter(csv_output, fieldnames=fieldnames)
+        writer = SpreadsheetDictWriter(csv_output, fieldnames=fieldnames)
         writer.writeheader()
         
         # Add log data
@@ -1412,7 +1412,7 @@ def generate_and_save_daily_report():
                 'AMPDS Code', 'Created At', 'Created By', 'Updated At'
             ]
             
-            writer = csv.DictWriter(incident_csv, fieldnames=fieldnames)
+            writer = SpreadsheetDictWriter(incident_csv, fieldnames=fieldnames)
             writer.writeheader()
             
             for incident in incidents:
@@ -1776,7 +1776,7 @@ def generate_daily_log_csv():
             'Time Created', 'Created By', 'Resolution'
         ]
         
-        writer = csv.DictWriter(csv_output, fieldnames=fieldnames)
+        writer = SpreadsheetDictWriter(csv_output, fieldnames=fieldnames)
         writer.writeheader()
         
         # Write a separator row
@@ -1809,7 +1809,7 @@ def generate_daily_log_csv():
             'Unit Number', 'Unit Type', 'Status Changes', 'Incidents Assigned'
         ]
         
-        unit_writer = csv.DictWriter(csv_output, fieldnames=unit_fieldnames)
+        unit_writer = SpreadsheetDictWriter(csv_output, fieldnames=unit_fieldnames)
         unit_writer.writeheader()
         
         # Write a separator row

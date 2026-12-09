@@ -43,7 +43,7 @@ def index():
             Incident.created_at,
             Incident.updated_at
         ).filter(
-            Incident.status.in_(['active', 'pending'])
+            Incident.status.in_([Incident.STATUS_OPEN, Incident.STATUS_PENDING, 'active'])
         ).order_by(Incident.priority.desc()).all()
         
         # Calculate stats
@@ -64,7 +64,7 @@ def index():
 @login_required
 def dashboard():
     active_incidents = Incident.query.filter(
-        Incident.status.in_(['active', 'pending'])
+        Incident.status.in_([Incident.STATUS_OPEN, Incident.STATUS_PENDING, 'active'])
     ).order_by(Incident.priority.desc(), Incident.created_at.desc()).all()
     
     available_units = [u for u in Unit.in_service().all() if u.is_available]
@@ -103,7 +103,6 @@ def incident(incident_id=None):
             # Update existing incident
             incident.incident_type = request.form.get('incident_type')
             incident.priority = request.form.get('priority')
-            incident.status = request.form.get('status')
             incident.location = request.form.get('location')
             incident.description = request.form.get('description')
             incident.updated_at = datetime.utcnow()
@@ -265,16 +264,22 @@ def update_incident_status(incident_id):
             return jsonify({'error': 'Status is required'}), 400
             
         old_status = incident.status
-        incident.status = new_status
-        
-        # Log the status change
-        log = IncidentLog(
-            incident_id=incident.id,
-            user_id=current_user.id,
-            action='STATUS_CHANGE',
-            details=f'Status changed from {old_status} to {new_status}'
-        )
-        db.session.add(log)
+        if new_status == Incident.STATUS_CLOSED:
+            if not current_user.can(Permission.CLOSE_INCIDENT):
+                return jsonify({'error': 'Permission denied'}), 403
+            service.close_incident(
+                incident.id, data.get('outcome') or 'resolved_on_scene',
+                data.get('closure_note'), actor=current_user)
+        elif old_status == Incident.STATUS_CLOSED:
+            return jsonify({'error': 'Use the reopen endpoint to reopen an incident'}), 409
+        elif new_status in (Incident.STATUS_OPEN, Incident.STATUS_PENDING):
+            incident.status = new_status
+        else:
+            return jsonify({'error': 'Invalid status'}), 400
+
+        incident.add_log_entry(
+            f'Status changed from {old_status} to {new_status}',
+            current_user.id, type='status')
         
         db.session.commit()
         
@@ -286,6 +291,9 @@ def update_incident_status(incident_id):
         
         return jsonify({'success': True, 'status': new_status})
         
+    except service.CoreError as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), exc.status
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
@@ -357,7 +365,7 @@ def close_incident(incident_id):
     """Close an incident."""
     incident = Incident.query.get_or_404(incident_id)
     
-    if not current_user.has_permission(Permission.EDIT_INCIDENTS):
+    if not current_user.has_permission(Permission.CLOSE_INCIDENT):
         return jsonify({'error': 'Permission denied'}), 403
         
     data = request.get_json(silent=True) or {}
@@ -524,7 +532,7 @@ def monitor():
         Incident.created_by_id,
         Incident.updated_by_id
     ).filter(
-        Incident.status.in_(['active', 'pending'])
+        Incident.status.in_([Incident.STATUS_OPEN, Incident.STATUS_PENDING, 'active'])
     ).order_by(Incident.priority.desc(), Incident.created_at.desc()).all()
     
     units = Unit.in_service().all()

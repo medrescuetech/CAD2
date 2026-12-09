@@ -81,6 +81,8 @@ class Config:
     # Rate Limiting
     RATELIMIT_DEFAULT = "200 per day, 50 per hour"
     RATELIMIT_STRATEGY = "fixed-window"
+    # CAD Main polls dispatch data every 10 seconds (360 requests/hour).
+    CAD_CONSOLE_RATELIMIT = os.environ.get('CAD_CONSOLE_RATELIMIT', '900 per hour')
     
     # Geospatial Settings
     DEFAULT_LATITUDE = -20.7256  # Port Hedland, WA

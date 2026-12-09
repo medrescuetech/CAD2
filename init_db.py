@@ -1,4 +1,4 @@
-from app import create_app
+from app import create_app, DISPATCHER_PERMISSIONS
 from extensions import db
 from datetime import datetime, timedelta
 from models import User, Role, Permission, Incident, Unit, IncidentLog, UnitAssignment, PickupPoint, DailyLog, UnitType, Location, IncidentType
@@ -23,7 +23,7 @@ def init_db():
         
         dispatcher_role = Role(
             name='dispatcher',
-            permissions=Permission.VIEW_SYSTEM_LOGS | Permission.VIEW_INCIDENTS | Permission.CREATE_INCIDENT | Permission.EDIT_INCIDENT
+            permissions=DISPATCHER_PERMISSIONS
         )
         
         # Add roles to session first

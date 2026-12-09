@@ -14,6 +14,9 @@ import logging
 import os
 import time
 from datetime import datetime, timedelta, timezone
+from threading import Lock
+
+from sqlalchemy.orm import aliased
 
 import requests
 
@@ -22,6 +25,7 @@ from core.models import Intake, OutboxEvent, PcrJob, Response
 from models import Incident, Unit
 
 logger = logging.getLogger(__name__)
+_delivery_lock = Lock()
 
 PCR_EVENT_PREFIX = 'pcr.'
 EVT_JOB_UPDATE = PCR_EVENT_PREFIX + 'job_update'
@@ -40,8 +44,9 @@ STATUS_EVENT_TYPES = {
     'STOOD_DOWN': 'stood_down',
 }
 
-PRIORITY_LABELS = {1: 'Priority 1', 2: 'Priority 2', 3: 'Priority 3',
-                   4: 'Non-urgent'}
+# Incident.priority: 4=critical .. 1=low
+PRIORITY_LABELS = {4: 'Priority 1', 3: 'Priority 2', 2: 'Priority 3',
+                   1: 'Non-urgent'}
 
 RETRYABLE_HTTP = {408, 429, 500, 502, 503}
 BACKOFF_CAP_S = 300
@@ -301,14 +306,34 @@ def _deliver_one(cfg, event):
 
 
 def deliver_pending(limit=50, session=None):
-    """Deliver due PENDING pcr.* events, in creation order (spec: ordered
-    per job; sequential here which trivially preserves it)."""
-    sess = session or db.session
+    """Deliver due PENDING pcr.* events in creation order.
+
+    Events are ordered per job: a job's earliest unpublished event blocks the
+    job's later events while it waits for a retry, so PCR never receives a
+    newer sequence first. Other jobs keep flowing.
+    """
     cfg = config()
+    if not cfg['enabled']:
+        return {'sent': 0, 'retried': 0, 'dropped': 0, 'dead': 0}
+
+    # Serialize the worker and manual flush within this process.
+    with _delivery_lock:
+        return _deliver_due(cfg, limit, session or db.session)
+
+
+def _deliver_due(cfg, limit, sess):
     now = datetime.utcnow()
-    events = (OutboxEvent.query
+    earlier = aliased(OutboxEvent)
+    blocked = sess.query(earlier.id).filter(
+        earlier.event_type.like(PCR_EVENT_PREFIX + '%'),
+        earlier.status == OutboxEvent.STATUS_PENDING,
+        earlier.incident_id == OutboxEvent.incident_id,
+        earlier.id < OutboxEvent.id,
+    ).exists()
+    events = (sess.query(OutboxEvent)
               .filter(OutboxEvent.event_type.like(PCR_EVENT_PREFIX + '%'),
-                      OutboxEvent.status == OutboxEvent.STATUS_PENDING)
+                      OutboxEvent.status == OutboxEvent.STATUS_PENDING,
+                      ~blocked)
               .filter((OutboxEvent.next_attempt_at.is_(None)) |
                       (OutboxEvent.next_attempt_at <= now))
               .order_by(OutboxEvent.id)
@@ -316,7 +341,7 @@ def deliver_pending(limit=50, session=None):
     sent = retried = dropped = dead = 0
     for event in events:
         outcome = _deliver_one(cfg, event)
-        if outcome == 'ok' or outcome == 'drop':
+        if outcome in ('ok', 'drop'):
             event.status = OutboxEvent.STATUS_PUBLISHED
             event.published_at = datetime.utcnow()
             sent += 1
@@ -352,6 +377,8 @@ def reconcile(session=None):
     """Nightly: ask PCR for jobs updated recently and re-send any whose
     stored last_seq is behind ours (spec section 9)."""
     cfg = config()
+    if not cfg['enabled']:
+        return {'resent': 0}
     since = _iso(datetime.now(timezone.utc) - timedelta(hours=26))
     r = _request(cfg, 'GET', f'/jobs?updated_since={since}&limit=500', None)
     r.raise_for_status()

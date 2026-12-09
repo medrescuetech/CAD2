@@ -281,16 +281,25 @@ def resolve_event_response(workspace_id, map_reference=None,
                            session=None):
     """Resolve a location to its response area and advisory responders."""
     sess = session or db.session
+    active_pack = (EventLocationPack.query
+                   .filter_by(event_workspace_id=workspace_id,
+                              status=EventLocationPack.STATUS_ACTIVE)
+                   .first())
+    pack_scope = EventResponseRule.pack_id.is_(None)
+    if active_pack is not None:
+        pack_scope = db.or_(pack_scope,
+                            EventResponseRule.pack_id == active_pack.id)
     rules = EventResponseRule.query.filter_by(
-        event_workspace_id=workspace_id, active=True)
+        event_workspace_id=workspace_id, active=True).filter(pack_scope)
     rule = None
     if map_reference:
         rule = rules.filter_by(map_reference=map_reference).first()
     if rule is None and response_area:
         rule = rules.filter_by(response_area=response_area).first()
     location = None
-    if event_location_id:
-        location = EventLocation.query.get(event_location_id)
+    if event_location_id and active_pack:
+        location = EventLocation.query.filter_by(
+            id=event_location_id, pack_id=active_pack.id, active=True).first()
         if location and rule is None and location.response_area:
             rule = rules.filter_by(response_area=location.response_area).first()
     result = {
@@ -338,7 +347,8 @@ def create_intake(data, actor, session=None):
         narrative=data.get('narrative'),
         event_workspace_id=data.get('event_workspace_id'),
         priority_code=data.get('priority_code'),
-        priority_rank=data.get('priority_rank'),
+        priority_rank=priority_rank_for(data.get('priority_code'),
+                                        data.get('priority_rank')),
         incident_type_id=data.get('incident_type_id'),
         operator_user_id=_actor_id(actor),
     )
@@ -349,12 +359,29 @@ def create_intake(data, actor, session=None):
            source_application=Applications.CALL_TAKER,
            summary=f"Intake from {intake.source}: "
                    f"{intake.location_text or 'location pending'}",
-           payload={'source': intake.source,
-                    'callback_number': intake.callback_number})
+           payload={'source': intake.source},
+           sensitive_payload={'callback_number': intake.callback_number})
     emit_outbox('IntakeCreated', entity_type='intake', entity_id=intake.id,
                 actor=actor, source_application=Applications.CALL_TAKER,
                 session=sess)
     return intake
+
+
+SENSITIVE_INTAKE_FIELDS = ('caller_name', 'callback_number')
+
+# Call Taker priority codes -> Incident.priority (higher rank = more urgent).
+PRIORITY_RANK_FOR_CODE = {
+    'P1': Incident.PRIORITY_CRITICAL,
+    'P2': Incident.PRIORITY_HIGH,
+    'P3': Incident.PRIORITY_MEDIUM,
+    'P4': Incident.PRIORITY_LOW,
+    'NONURGENT': Incident.PRIORITY_LOW,
+}
+
+
+def priority_rank_for(code, rank=None):
+    normalized = code.strip().upper() if isinstance(code, str) else None
+    return PRIORITY_RANK_FOR_CODE.get(normalized, rank)
 
 
 def update_intake(intake_id, data, actor, expected_version=None, session=None):
@@ -380,16 +407,24 @@ def update_intake(intake_id, data, actor, expected_version=None, session=None):
             changed.append((field, old, data[field]))
     if not changed:
         return intake
+    if 'priority_code' in data and 'priority_rank' not in data:
+        intake.priority_rank = priority_rank_for(intake.priority_code)
     intake.row_version += 1
     correlation = uuid.uuid4().hex
     for field, old, new in changed:
+        if field in SENSITIVE_INTAKE_FIELDS:
+            payload = {'field': field, 'before': '***', 'after': '***'}
+            sensitive_payload = {'before': old, 'after': new}
+        else:
+            payload = {'field': field, 'before': old, 'after': new}
+            sensitive_payload = None
         _chron(CA.FIELD_CHANGED, intake_id=intake.id,
                incident_id=intake.incident_id, entity_type='intake',
                entity_id=intake.id, actor=actor, session=sess,
                source_application=Applications.CALL_TAKER,
                correlation_id=correlation,
                summary=f'{field} changed on intake',
-               payload={'field': field, 'before': old, 'after': new})
+               payload=payload, sensitive_payload=sensitive_payload)
     emit_outbox('IntakeUpdated', entity_type='intake', entity_id=intake.id,
                 incident_id=intake.incident_id, actor=actor,
                 source_application=Applications.CALL_TAKER,
@@ -453,7 +488,8 @@ def route_intake(intake_id, target, actor, session=None):
     incident = Incident(
         incident_number=new_incident_number(session=sess),
         incident_type_id=intake.incident_type_id,
-        priority=intake.priority_rank or Incident.PRIORITY_MEDIUM,
+        priority=(priority_rank_for(intake.priority_code, intake.priority_rank)
+                  or Incident.PRIORITY_MEDIUM),
         status=Incident.STATUS_OPEN,
         location=intake.location_text,
         latitude=intake.latitude,
@@ -918,6 +954,19 @@ def resolve_transfer(transfer_id, accept, actor, session=None):
 # Duplicates and linking (design 14)
 # ---------------------------------------------------------------------------
 
+def _duplicate_match(incident, reasons):
+    return {
+        'incident': {
+            'id': incident.id,
+            'incident_number': incident.incident_number,
+            'location': incident.location,
+            'priority': incident.priority,
+            'lifecycle_status': incident.lifecycle_status,
+        },
+        'reasons': reasons,
+    }
+
+
 def suggest_duplicates(incident_id, window_minutes=60, session=None):
     """Return candidate duplicate open incidents with match reasons."""
     sess = session or db.session
@@ -940,7 +989,7 @@ def suggest_duplicates(incident_id, window_minutes=60, session=None):
                 incident.event_workspace_id == other.event_workspace_id:
             reasons.append('same event workspace')
         if reasons:
-            matches.append({'incident': other.to_dict(), 'reasons': reasons})
+            matches.append(_duplicate_match(other, reasons))
     if matches:
         _chron(CA.DUPLICATE_SUGGESTED, incident_id=incident.id,
                entity_type='incident', entity_id=incident.id, session=sess,
@@ -972,7 +1021,7 @@ def suggest_intake_duplicates(intake_id, session=None):
                 intake.event_workspace_id == other.event_workspace_id:
             reasons.append('same event workspace')
         if reasons:
-            matches.append({'incident': other.to_dict(), 'reasons': reasons})
+            matches.append(_duplicate_match(other, reasons))
     return matches
 
 

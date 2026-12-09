@@ -109,6 +109,26 @@ def log_template_render(template, context, app):
         template_logger.error(f"Error logging template render: {str(e)}")
         logging.getLogger('error').error(f"Template error in {template.name if hasattr(template, 'name') else 'unknown'}: {str(e)}")
 
+DISPATCHER_PERMISSIONS = (
+    Permission.VIEW_INCIDENTS | Permission.CREATE_INCIDENTS |
+    Permission.UPDATE_INCIDENTS | Permission.CLOSE_INCIDENT |
+    Permission.VIEW_UNITS | Permission.ASSIGN_UNITS |
+    Permission.VIEW_LOCATIONS | Permission.VIEW_PICKUP_POINTS
+)
+
+# Unmodified seeds from earlier releases (app.py and init_db.py); upgraded in
+# place so custom role edits are left alone.
+LEGACY_DEFAULT_PERMISSIONS = {
+    'dispatcher': (
+        Permission.VIEW_INCIDENTS | Permission.CREATE_INCIDENTS |
+        Permission.UPDATE_INCIDENTS | Permission.VIEW_UNITS |
+        Permission.VIEW_LOCATIONS | Permission.VIEW_PICKUP_POINTS,
+        Permission.VIEW_SYSTEM_LOGS | Permission.VIEW_INCIDENTS |
+        Permission.CREATE_INCIDENT | Permission.EDIT_INCIDENT,
+    ),
+}
+
+
 def create_app(config_name=None):
     """Application factory.
     Accepts either a config name (str) or a dict of config overrides for testing.
@@ -670,6 +690,8 @@ def register_error_handlers(app):
     # Initialize roles
     with app.app_context():
         db.create_all()
+        from core.schema_upgrade import upgrade_schema
+        upgrade_schema(db.engine, db.metadata)
         
         # Create roles if they don't exist
         roles = {
@@ -681,11 +703,7 @@ def register_error_handlers(app):
                 Permission.VIEW_SETTINGS | Permission.VIEW_LOCATIONS |
                 Permission.VIEW_PICKUP_POINTS
             ),
-            'dispatcher': (
-                Permission.VIEW_INCIDENTS | Permission.CREATE_INCIDENTS |
-                Permission.UPDATE_INCIDENTS | Permission.VIEW_UNITS |
-                Permission.VIEW_LOCATIONS | Permission.VIEW_PICKUP_POINTS
-            ),
+            'dispatcher': DISPATCHER_PERMISSIONS,
             'readonly': Permission.READ_ONLY
         }
         
@@ -695,6 +713,9 @@ def register_error_handlers(app):
                 role = Role(name=role_name, permissions=permissions)
                 db.session.add(role)
                 app.logger.info(f"Created role: {role_name}")
+            elif role.permissions in LEGACY_DEFAULT_PERMISSIONS.get(role_name, ()):
+                role.permissions = permissions
+                app.logger.info(f"Upgraded default permissions for role: {role_name}")
         
         try:
             db.session.commit()

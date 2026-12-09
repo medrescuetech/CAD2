@@ -8,9 +8,11 @@ import logging
 from flask import Blueprint, jsonify, request, current_app
 from flask_login import login_required, current_user
 
-from extensions import db
+from extensions import db, limiter
 from models import Permission, Incident
+from utils.csv_export import spreadsheet_safe
 from utils.decorators import permission_required
+from utils.rate_limiting import console_rate_limit, get_operator_limiter_key
 from core import service
 from core.models import (Alert, EventLocationPack, EventWorkspace, Intake,
                          OperatorAssignment, Response, UrgentMessage,
@@ -172,6 +174,7 @@ def resolve_response(event_id):
 
 @core_api.route('/intakes', methods=['GET'])
 @login_required
+@permission_required(Permission.CREATE_INCIDENT)
 def list_intakes():
     state = request.args.get('state')
     query = Intake.query
@@ -199,6 +202,7 @@ def create_intake():
 
 @core_api.route('/intakes/<int:intake_id>', methods=['GET'])
 @login_required
+@permission_required(Permission.CREATE_INCIDENT)
 def get_intake(intake_id):
     intake = Intake.query.get_or_404(intake_id)
     result = intake.to_dict()
@@ -312,6 +316,7 @@ def update_incident(incident_id):
 
 @core_api.route('/incidents/<int:incident_id>/alerts', methods=['GET'])
 @login_required
+@permission_required(Permission.VIEW_INCIDENTS)
 def incident_alerts(incident_id):
     incident = Incident.query.get_or_404(incident_id)
     return jsonify({'success': True, 'alerts': [
@@ -345,6 +350,7 @@ def incident_chronology(incident_id):
 @core_api.route('/incidents/<int:incident_id>/urgent-messages',
                 methods=['POST'])
 @login_required
+@permission_required(Permission.EDIT_INCIDENT)
 def add_urgent_message(incident_id):
     data = request.get_json(silent=True) or {}
     if not data.get('message'):
@@ -365,6 +371,7 @@ def add_urgent_message(incident_id):
 @core_api.route('/urgent-messages/<int:urgent_id>/acknowledge',
                 methods=['POST'])
 @login_required
+@permission_required(Permission.EDIT_INCIDENT)
 def acknowledge_urgent(urgent_id):
     try:
         urgent = service.acknowledge_urgent_message(urgent_id,
@@ -470,6 +477,7 @@ def resolve_transfer(transfer_id):
 
 @core_api.route('/incidents/<int:incident_id>/duplicates', methods=['GET'])
 @login_required
+@permission_required(Permission.VIEW_INCIDENTS)
 def duplicate_candidates(incident_id):
     try:
         matches = service.suggest_duplicates(
@@ -555,6 +563,7 @@ def reopen_incident(incident_id):
 
 @core_api.route('/alerts/<int:alert_id>/acknowledge', methods=['POST'])
 @login_required
+@permission_required(Permission.EDIT_INCIDENT)
 def acknowledge_alert(alert_id):
     data = request.get_json(silent=True) or {}
     try:
@@ -635,6 +644,7 @@ def pcr_reconcile():
 @core_api.route('/incidents', methods=['GET'])
 @login_required
 @permission_required(Permission.VIEW_INCIDENTS)
+@limiter.limit(console_rate_limit, key_func=get_operator_limiter_key)
 def list_incidents():
     """Incident queue with filters.
 
@@ -682,6 +692,7 @@ def search_incidents():
 @core_api.route('/queue', methods=['GET'])
 @login_required
 @permission_required(Permission.VIEW_INCIDENTS)
+@limiter.limit(console_rate_limit, key_func=get_operator_limiter_key)
 def dispatch_queue():
     """Dispatcher's queue summary: unassigned + in-flight per workspace."""
     unassigned = (Incident.query
@@ -736,7 +747,7 @@ def _csv_response(filename, header, rows):
     buf = _io.StringIO()
     w = _csv.writer(buf)
     w.writerow(header)
-    w.writerows(rows)
+    w.writerows([spreadsheet_safe(c) for c in row] for row in rows)
     return _FlaskResponse(
         buf.getvalue(), mimetype='text/csv',
         headers={'Content-Disposition': f'attachment; filename="{filename}"'})
@@ -849,6 +860,7 @@ def deactivate_response_rule(rule_id):
 
 @core_api.route('/transfers', methods=['GET'])
 @login_required
+@limiter.limit(console_rate_limit, key_func=get_operator_limiter_key)
 def list_transfers():
     """Ownership offers I made or that are waiting on me."""
     rows = (db.session.query(OperatorAssignment)

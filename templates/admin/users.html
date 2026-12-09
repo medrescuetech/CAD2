@@ -166,9 +166,8 @@
                     </div>
                     <div class="alert alert-info">
                         <h6>CSV Format</h6>
-                        <p>Required columns: username, email</p>
-                        <p>Optional columns: first_name, last_name, role, active (true/false), password</p>
-                        <p>Existing usernames are updated; new users get password <code>cadsystem</code> unless the password column is set.</p>
+                        <p>Every row needs username and email. New accounts also need a valid role and a password.</p>
+                        <p>Optional columns include first_name, last_name and active (true/false). For existing accounts, blank role, password and active fields keep their current values.</p>
                         <a href="#" onclick="downloadTemplate()">Download Template</a>
                     </div>
                 </form>

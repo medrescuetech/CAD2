@@ -25,21 +25,28 @@ def test_users_roundtrip(app):
         assert result['updated'] == len(_rows(csv_text))
 
 
-def test_user_import_password_and_default(app):
+def test_new_users_require_explicit_role_and_password(app):
     with app.app_context():
-        before = set(u.username for u in User.query.all())
         data = (
-            'username,email,first_name,last_name,role,active,password\n'
-            'csvtest1,csv1@example.com,Csv,One,administrator,true,secretpw\n'
-            'csvtest2,csv2@example.com,Csv,Two,,true,\n'
+            'username,email,role,password\n'
+            'csvtest1,csv1@example.com,readonly,secretpw\n'
+            'csvtest2,csv2@example.com,,secretpw\n'
+            'csvtest3,csv3@example.com,readonly,\n'
         )
         result = CSVHandler.import_users(io.StringIO(data))
-        assert 'error' not in result
-        assert result['added'] == 2, result
-        u1 = User.query.filter_by(username='csvtest1').first()
-        assert u1.check_password('secretpw')
-        u2 = User.query.filter_by(username='csvtest2').first()
-        assert u2.check_password('cadsystem')  # default password
+        assert result['added'] == 1
+        assert 'Role is required' in result['errors'][0]
+        assert 'Password is required' in result['errors'][1]
+        user = User.query.filter_by(username='csvtest1').one()
+        assert user.check_password('secretpw')
+        assert user.role.name == 'readonly'
+        assert User.query.filter(User.username.in_(['csvtest2', 'csvtest3'])).count() == 0
+
+        update = 'username,email,first_name\ncsvtest1,csv1@example.com,Updated\n'
+        result = CSVHandler.import_users(io.StringIO(update))
+        assert result['updated'] == 1
+        assert user.role.name == 'readonly'
+        assert user.check_password('secretpw')
 
 
 def test_user_import_email_conflict(app):
