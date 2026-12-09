@@ -381,6 +381,23 @@ def test_pcr_reconciliation_reports_unavailable_original_operations(monkeypatch)
     assert operations.count() == 1
 
 
+def test_pcr_failed_operation_blocks_later_delivery(file_app, monkeypatch):
+    monkeypatch.setenv('PCR_ENABLED', '1')
+    with file_app.app_context():
+        incident = Incident(location='Failed PCR operation')
+        db.session.add(incident)
+        db.session.flush()
+        failed = pcr.enqueue_job_update(incident)
+        failed.status = OutboxEvent.STATUS_FAILED
+        pcr.enqueue_cancel(incident, 'Stand down', datetime.utcnow())
+        db.session.commit()
+
+        request = Mock()
+        monkeypatch.setattr(pcr, '_request', request)
+        assert pcr.deliver_pending()['sent'] == 0
+        request.assert_not_called()
+
+
 def test_report_exports_protect_spreadsheet_cells(client):
     sign_in(client, 'review-reports', Permission.VIEW_REPORTS | Permission.VIEW_INCIDENTS)
     incident = Incident(location='  =1+1', caller='+123',
@@ -546,6 +563,15 @@ def test_pcr_status_enqueue_during_reconciliation_uses_next_sequence(file_app, m
     monkeypatch.setattr(pcr, '_request', Mock(return_value=reply))
     read_job = Event()
     reconcile_staged = Event()
+    reconcile = pcr._reconcile
+
+    def signal_after_requeue(cfg, session):
+        result = reconcile(cfg, session)
+        session.flush()
+        reconcile_staged.set()
+        return result
+
+    monkeypatch.setattr(pcr, '_reconcile', signal_after_requeue)
 
     def progress():
         with file_app.app_context():
@@ -564,9 +590,6 @@ def test_pcr_status_enqueue_during_reconciliation_uses_next_sequence(file_app, m
         assert read_job.wait(timeout=5)
         with file_app.app_context():
             assert pcr.reconcile() == {'resent': 1, 'gaps': []}
-            db.session.flush()
-            reconcile_staged.set()
-            db.session.commit()
         assert progression.result(timeout=5) == 2
 
     with file_app.app_context():
@@ -600,3 +623,66 @@ def test_pcr_enqueue_advances_latest_sequence_with_cached_job(file_app, monkeypa
         assert event.payload()['seq'] == cached_job.seq == 3
         assert [row.payload()['seq'] for row in OutboxEvent.query.order_by(
             OutboxEvent.id)] == [1, 2, 3]
+
+
+def test_pcr_delivery_waits_for_replay_commit(file_app, monkeypatch):
+    monkeypatch.setenv('PCR_ENABLED', '1')
+    with file_app.app_context():
+        incident = Incident(location='PCR replay ordering')
+        db.session.add(incident)
+        db.session.flush()
+        update = pcr.enqueue_job_update(incident)
+        update.status = OutboxEvent.STATUS_PUBLISHED
+        pcr.enqueue_cancel(incident, 'Stand down', datetime.utcnow())
+        cad_job_id = PcrJob.query.one().cad_job_id
+        db.session.commit()
+
+    replay_staged = Event()
+    allow_commit = Event()
+    delivery_started = Event()
+    first_send = Event()
+    delivered_sequences = []
+    reconcile = pcr._reconcile
+
+    def hold_replay_before_commit(cfg, session):
+        result = reconcile(cfg, session)
+        session.flush()
+        replay_staged.set()
+        assert allow_commit.wait(timeout=5)
+        return result
+
+    def request(cfg, method, path, body, **kwargs):
+        reply = Mock(status_code=200, content=b'')
+        if method == 'GET':
+            reply.json.return_value = {'jobs': [{'cad_job_id': cad_job_id, 'last_seq': 0}]}
+        else:
+            delivered_sequences.append(body['seq'])
+            first_send.set()
+        return reply
+
+    monkeypatch.setattr(pcr, '_reconcile', hold_replay_before_commit)
+    monkeypatch.setattr(pcr, '_request', request)
+
+    def requeue():
+        with file_app.app_context():
+            return pcr.reconcile()
+
+    def deliver():
+        with file_app.app_context():
+            delivery_started.set()
+            return pcr.deliver_pending()
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        replay = workers.submit(requeue)
+        try:
+            assert replay_staged.wait(timeout=5)
+            delivery = workers.submit(deliver)
+            assert delivery_started.wait(timeout=5)
+            assert not first_send.wait(timeout=0.25)
+        finally:
+            allow_commit.set()
+        assert replay.result(timeout=5) == {'resent': 1, 'gaps': []}
+        assert delivery.result(timeout=5)['sent'] == 1
+
+    assert deliver()['sent'] == 1
+    assert delivered_sequences == [1, 2]

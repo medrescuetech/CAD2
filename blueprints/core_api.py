@@ -633,13 +633,9 @@ def pcr_reconcile():
     from core import pcr
     try:
         result = pcr.reconcile()
-        commit_err = _commit()
-        if commit_err:
-            return commit_err
-        return jsonify({'success': True, **result})
     except Exception as exc:
-        db.session.rollback()
         return jsonify({'success': False, 'message': str(exc)}), 502
+    return jsonify({'success': True, **result})
 
 
 # ---------------------------------------------------------------------------

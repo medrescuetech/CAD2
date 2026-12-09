@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 
@@ -262,6 +263,21 @@ def _mark_failed(event, msg):
     event.next_attempt_at = _next_attempt(event.retry_count)
 
 
+@contextmanager
+def _delivery_transaction(session):
+    """Keep delivery selection and reconciliation mutually exclusive through commit."""
+    with _delivery_lock:
+        try:
+            if session.get_bind().dialect.name == 'postgresql':
+                session.execute(db.select(db.func.pg_advisory_xact_lock(
+                    db.func.hashtext('cad2.pcr.delivery'))))
+            yield
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+
+
 def _deliver_one(cfg, event):
     """Send one outbox event; returns 'ok' | 'drop' | 'retry' | 'dead'."""
     payload = event.payload()
@@ -312,17 +328,16 @@ def _deliver_one(cfg, event):
 def deliver_pending(limit=50, session=None):
     """Deliver due PENDING pcr.* events in creation order.
 
-    Events are ordered per job: a job's earliest unpublished event blocks the
-    job's later events while it waits for a retry, so PCR never receives a
-    newer sequence first. Other jobs keep flowing.
+    A job's earliest unpublished event blocks later events, including while
+    waiting for a retry or reconciliation after failure. Other jobs keep flowing.
     """
     cfg = config()
     if not cfg['enabled']:
         return {'sent': 0, 'retried': 0, 'dropped': 0, 'dead': 0}
 
-    # Serialize the worker and manual flush within this process.
-    with _delivery_lock:
-        return _deliver_due(cfg, limit, session or db.session)
+    sess = session or db.session
+    with _delivery_transaction(sess):
+        return _deliver_due(cfg, limit, sess)
 
 
 def _deliver_due(cfg, limit, sess):
@@ -330,7 +345,7 @@ def _deliver_due(cfg, limit, sess):
     earlier = aliased(OutboxEvent)
     blocked = sess.query(earlier.id).filter(
         earlier.event_type.like(PCR_EVENT_PREFIX + '%'),
-        earlier.status == OutboxEvent.STATUS_PENDING,
+        earlier.status.in_((OutboxEvent.STATUS_PENDING, OutboxEvent.STATUS_FAILED)),
         earlier.incident_id == OutboxEvent.incident_id,
         earlier.id < OutboxEvent.id,
     ).exists()
@@ -355,8 +370,6 @@ def _deliver_due(cfg, limit, sess):
         else:
             event.status = OutboxEvent.STATUS_FAILED
             dead += 1
-    if events:
-        sess.commit()
     return {'sent': sent, 'retried': retried, 'dropped': dropped,
             'dead': dead}
 
@@ -378,11 +391,16 @@ def queue_stats(session=None):
 
 
 def reconcile(session=None):
-    """Requeue retained PCR operations after the receiver's latest sequence."""
+    """Requeue and commit retained operations before delivery can resume."""
     cfg = config()
     if not cfg['enabled']:
         return {'resent': 0, 'gaps': []}
     sess = session or db.session
+    with _delivery_transaction(sess):
+        return _reconcile(cfg, sess)
+
+
+def _reconcile(cfg, sess):
     since = _iso(datetime.now(timezone.utc) - timedelta(hours=26))
     r = _request(cfg, 'GET', f'/jobs?updated_since={since}&limit=500', None)
     r.raise_for_status()
