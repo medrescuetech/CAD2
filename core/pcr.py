@@ -16,9 +16,10 @@ import time
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 
-from sqlalchemy.orm import aliased
-
 import requests
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import aliased
 
 from extensions import db
 from core.models import Intake, OutboxEvent, PcrJob, Response
@@ -81,27 +82,33 @@ def _iso(dt):
 
 # ---------------------------------------------------------------- payload map
 
-def job_for(incident, session=None):
-    sess = session or db.session
-    job = PcrJob.query.filter_by(incident_id=incident.id).first()
-    if job is None:
-        job = PcrJob(incident_id=incident.id, cad_job_id=incident.incident_uuid)
-        sess.add(job)
-        sess.flush()
-    return job
+def _allocate_job_sequence(incident, session):
+    """Create or advance a job under the same transaction as its outbox row."""
+    insert = (sqlite_insert if session.get_bind().dialect.name == 'sqlite'
+              else postgresql_insert)
+    statement = insert(PcrJob).values(
+        incident_id=incident.id, cad_job_id=incident.incident_uuid,
+        seq=1, status='PENDING')
+    session.execute(statement.on_conflict_do_update(
+        index_elements=[PcrJob.incident_id],
+        set_={'seq': PcrJob.seq + 1, 'status': 'PENDING',
+              'updated_at': datetime.utcnow()},
+    ))
+    return session.query(PcrJob.seq, PcrJob.cad_job_id).filter_by(
+        incident_id=incident.id).one()
 
 
 def _intake_for(incident, session=None):
     sess = session or db.session
-    return Intake.query.filter_by(incident_id=incident.id)\
+    return sess.query(Intake).filter_by(incident_id=incident.id)\
         .order_by(Intake.created_at).first()
 
 
-def _units_payload(incident):
+def _units_payload(incident, session):
     units = []
-    for resp in Response.query.filter_by(incident_id=incident.id)\
+    for resp in session.query(Response).filter_by(incident_id=incident.id)\
             .filter(Response.status != Response.STATUS_CLEAR).all():
-        unit = db.session.get(Unit, resp.unit_id) if resp.unit_id else None
+        unit = session.get(Unit, resp.unit_id) if resp.unit_id else None
         entry = {
             'callsign': (unit.name if unit else None) or
                         f'unit-{resp.unit_id}',
@@ -141,7 +148,7 @@ def job_payload(incident, seq, session=None):
             'call_received': _iso(intake.created_at if intake
                                   else incident.created_at),
         },
-        'units': _units_payload(incident),
+        'units': _units_payload(incident, session or db.session),
     }
     if incident.event_workspace_id:
         body['special_event'] = 'Public event or mass gathering'
@@ -179,12 +186,11 @@ def enqueue_job_update(incident, session=None):
     """Full-job PUT: bumps seq and queues the current snapshot."""
     if not config()['enabled']:
         return None
-    job = job_for(incident, session)
-    job.seq += 1
-    job.status = 'PENDING'
-    payload = job_payload(incident, job.seq, session)
+    sess = session or db.session
+    seq, job_id = _allocate_job_sequence(incident, sess)
+    payload = job_payload(incident, seq, sess)
     return _enqueue(incident, EVT_JOB_UPDATE, payload, session,
-                    idempotency_key=f'pcr-job-{job.cad_job_id}-{job.seq}')
+                    idempotency_key=f'pcr-job-{job_id}-{seq}')
 
 
 def enqueue_status_event(incident, status, at, unit_callsign=None,
@@ -195,31 +201,27 @@ def enqueue_status_event(incident, status, at, unit_callsign=None,
     if pcr_type is None:
         return None
     event_id = f'{incident.incident_uuid}-{status}'
-    job = job_for(incident, session)
-    job.seq += 1
-    job.status = 'PENDING'
+    seq, _ = _allocate_job_sequence(incident, session or db.session)
     payload = {'event_id': event_id, 'type': pcr_type, 'at': _iso(at),
-               'seq': job.seq}
+               'seq': seq}
     if unit_callsign:
         payload['unit'] = unit_callsign
     if destination:
         payload['destination'] = destination
-    key = hashlib.sha256(f'pcr-evt-{event_id}-{job.seq}'.encode()).hexdigest()
+    key = hashlib.sha256(f'pcr-evt-{event_id}-{seq}'.encode()).hexdigest()
     return _enqueue(incident, EVT_STATUS, payload, session, idempotency_key=key)
 
 
 def enqueue_cancel(incident, reason, at, session=None):
     if not config()['enabled']:
         return None
-    job = job_for(incident, session)
-    job.seq += 1
-    job.status = 'PENDING'
+    seq, job_id = _allocate_job_sequence(incident, session or db.session)
     return _enqueue(incident, EVT_CANCEL,
-                    {'seq': job.seq,
+                    {'seq': seq,
                      'reason': reason or 'Cancelled by control',
                      'at': _iso(at)},
                     session,
-                    idempotency_key=f'pcr-cancel-{job.cad_job_id}-{job.seq}')
+                    idempotency_key=f'pcr-cancel-{job_id}-{seq}')
 
 
 # ----------------------------------------------------------------- delivery
@@ -267,7 +269,8 @@ def _deliver_one(cfg, event):
     cad_job_id = job.cad_job_id if job else payload.get('cad_job_id')
     try:
         if event.event_type == EVT_JOB_UPDATE:
-            r = _request(cfg, 'PUT', f'/jobs/{cad_job_id}', payload)
+            r = _request(cfg, 'PUT', f'/jobs/{cad_job_id}', payload,
+                         idempotency_key=event.idempotency_key)
         elif event.event_type == EVT_STATUS:
             r = _request(cfg, 'POST', f'/jobs/{cad_job_id}/events', payload,
                          idempotency_key=event.idempotency_key)
@@ -276,7 +279,8 @@ def _deliver_one(cfg, event):
             r = _request(cfg, 'PUT',
                          f'/jobs/{cad_job_id}/units/{callsign}', payload)
         elif event.event_type == EVT_CANCEL:
-            r = _request(cfg, 'POST', f'/jobs/{cad_job_id}/cancel', payload)
+            r = _request(cfg, 'POST', f'/jobs/{cad_job_id}/cancel', payload,
+                         idempotency_key=event.idempotency_key)
         else:
             return 'drop'
     except requests.RequestException as exc:
@@ -374,22 +378,49 @@ def queue_stats(session=None):
 
 
 def reconcile(session=None):
-    """Nightly: ask PCR for jobs updated recently and re-send any whose
-    stored last_seq is behind ours (spec section 9)."""
+    """Requeue retained PCR operations after the receiver's latest sequence."""
     cfg = config()
     if not cfg['enabled']:
-        return {'resent': 0}
+        return {'resent': 0, 'gaps': []}
+    sess = session or db.session
     since = _iso(datetime.now(timezone.utc) - timedelta(hours=26))
     r = _request(cfg, 'GET', f'/jobs?updated_since={since}&limit=500', None)
     r.raise_for_status()
     resent = 0
+    gaps = []
     for entry in r.json().get('jobs', []):
-        job = PcrJob.query.filter_by(
+        job = sess.query(PcrJob).filter_by(
             cad_job_id=entry.get('cad_job_id')).first()
-        if job and job.seq > (entry.get('last_seq') or 0):
-            enqueue_job_update(job.incident, session)
+        last_seq = entry.get('last_seq') or 0
+        if job is None or job.seq <= last_seq:
+            continue
+        events = (sess.query(OutboxEvent)
+                  .filter(OutboxEvent.incident_id == job.incident_id,
+                          OutboxEvent.event_type.like(PCR_EVENT_PREFIX + '%'))
+                  .order_by(OutboxEvent.id).all())
+        missing = []
+        for event in events:
+            seq = event.payload().get('seq')
+            if seq is not None and last_seq < seq <= job.seq:
+                missing.append((seq, event))
+        if (len(missing) != job.seq - last_seq or
+                any(seq != expected for expected, (seq, _) in
+                    enumerate(missing, start=last_seq + 1))):
+            gaps.append({'cad_job_id': job.cad_job_id, 'remote_seq': last_seq,
+                         'local_seq': job.seq})
+            continue
+        replay = [event for _, event in missing
+                  if event.status != OutboxEvent.STATUS_PENDING]
+        for event in replay:
+            event.status = OutboxEvent.STATUS_PENDING
+            event.published_at = None
+            event.retry_count = 0
+            event.next_attempt_at = None
+            event.last_error = None
+        if replay:
+            job.status = 'PENDING'
             resent += 1
-    return {'resent': resent}
+    return {'resent': resent, 'gaps': gaps}
 
 
 # -------------------------------------------------------------------- worker

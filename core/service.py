@@ -781,10 +781,28 @@ def sync_unit_status(unit, session=None):
         unit.status = 'available'
 
 
+def _lock_dispatch_incident(session, incident_id):
+    query = session.query(Incident).filter_by(id=incident_id)
+    if session.get_bind().dialect.name == 'sqlite':
+        # SQLite ignores FOR UPDATE. Obtain its write lock before reading
+        # lifecycle state, without modifying the version or update timestamp.
+        session.execute(db.update(Incident).where(Incident.id == incident_id)
+                        .values(row_version=Incident.row_version,
+                                updated_at=Incident.updated_at)
+                        .execution_options(synchronize_session=False))
+    else:
+        query = query.with_for_update()
+    incident = query.populate_existing().one_or_none()
+    if incident is None:
+        raise NotFoundError('Incident')
+    return incident
+
+
 def release_incident_responses(incident_id, actor, reason, session=None):
     """Terminate every active response on an incident, freeing its units."""
     sess = session or db.session
-    active = (Response.query.filter_by(incident_id=incident_id)
+    _lock_dispatch_incident(sess, incident_id)
+    active = (sess.query(Response).filter_by(incident_id=incident_id)
               .filter(Response.status.notin_(Response.TERMINAL_STATES)).all())
     for response in active:
         allowed = Response.PROGRESSION.get(response.status, ())
@@ -801,14 +819,16 @@ def release_incident_responses(incident_id, actor, reason, session=None):
 def assign_unit(incident_id, unit_id, actor, role='primary', session=None):
     """Assign a unit: creates a Response with its own lifecycle (design 9.2)."""
     sess = session or db.session
-    incident = _get(Incident, incident_id, 'Incident')
-    unit = _get(Unit, unit_id, 'Unit')
+    incident = _lock_dispatch_incident(sess, incident_id)
+    unit = sess.get(Unit, unit_id, populate_existing=True)
+    if unit is None:
+        raise NotFoundError('Unit')
     if incident.lifecycle_status in ('CLOSED', 'CANCELLED',
                                      'DUPLICATE_CANCELLED'):
         raise ConflictError('Cannot assign units to a closed incident')
     if not unit.active or unit.status_key == 'out_of_service':
         raise ConflictError(f'Unit {unit.name} is out of service')
-    existing = Response.query.filter_by(
+    existing = sess.query(Response).filter_by(
         incident_id=incident.id, unit_id=unit.id).filter(
         Response.status.notin_(Response.TERMINAL_STATES)).first()
     if existing:
@@ -850,8 +870,13 @@ def update_response_status(response_id, new_status, actor, reason=None,
                            retrospective=False, session=None):
     """Progress a response through its lifecycle (design 6.2)."""
     sess = session or db.session
-    response = _get(Response, response_id, 'Response')
-    incident = response.incident
+    incident_id = sess.query(Response.incident_id).filter_by(id=response_id).scalar()
+    if incident_id is None:
+        raise NotFoundError('Response')
+    incident = _lock_dispatch_incident(sess, incident_id)
+    response = sess.get(Response, response_id, populate_existing=True)
+    if response is None:
+        raise NotFoundError('Response')
     if new_status not in Response.PROGRESSION:
         raise CoreError(f'Invalid response status: {new_status}')
     allowed = Response.PROGRESSION.get(response.status, ())
@@ -1092,7 +1117,7 @@ def cancel_as_duplicate(incident_id, surviving_id, actor, reason=None,
                         session=None):
     """Cancel one incident as a duplicate of another (design 14)."""
     sess = session or db.session
-    incident = _get(Incident, incident_id, 'Incident')
+    incident = _lock_dispatch_incident(sess, incident_id)
     _get(Incident, surviving_id, 'Surviving incident')
     if incident.lifecycle_status == 'DUPLICATE_CANCELLED':
         raise ConflictError('Incident already cancelled as duplicate')
@@ -1126,15 +1151,15 @@ def validate_closure(incident, session=None):
     """Return the list of unmet closure requirements (design 6.4)."""
     sess = session or db.session
     blockers = []
-    open_responses = Response.query.filter_by(incident_id=incident.id).filter(
+    open_responses = sess.query(Response).filter_by(incident_id=incident.id).filter(
         Response.status.notin_(Response.TERMINAL_STATES)).count()
     if open_responses:
         blockers.append(f'{open_responses} response(s) still active')
-    open_urgents = UrgentMessage.query.filter_by(
+    open_urgents = sess.query(UrgentMessage).filter_by(
         incident_id=incident.id, acknowledged_at=None).count()
     if open_urgents:
         blockers.append(f'{open_urgents} urgent message(s) unacknowledged')
-    open_transfers = OperatorAssignment.query.filter_by(
+    open_transfers = sess.query(OperatorAssignment).filter_by(
         incident_id=incident.id, state=OperatorAssignment.STATE_OFFERED).count()
     if open_transfers:
         blockers.append(f'{open_transfers} operator transfer(s) unresolved')
@@ -1144,7 +1169,7 @@ def validate_closure(incident, session=None):
 def close_incident(incident_id, outcome, closure_note, actor, session=None):
     """Close an incident once all closure requirements are met."""
     sess = session or db.session
-    incident = _get(Incident, incident_id, 'Incident')
+    incident = _lock_dispatch_incident(sess, incident_id)
     if incident.lifecycle_status == 'CLOSED':
         raise ConflictError('Incident is already closed')
     if not outcome:

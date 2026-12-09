@@ -2,7 +2,7 @@ import csv
 import io
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-from threading import Barrier
+from threading import Barrier, Event
 from uuid import UUID
 from unittest.mock import Mock
 
@@ -13,7 +13,7 @@ from sqlalchemy import create_engine, inspect, text
 from app import create_app
 from core import chronology, pcr, service
 from core.models import (ChronologyEntry, EventLocation, EventLocationPack, EventResponseRule,
-                         EventWorkspace, Intake, OutboxEvent, PcrJob, Response)
+                         EventWorkspace, IncidentLink, Intake, OutboxEvent, PcrJob, Response)
 from extensions import db
 from models import Incident, Permission, Role, Unit, User
 
@@ -90,16 +90,22 @@ def test_editor_without_close_permission_cannot_close_via_legacy_routes(client):
     assert incident.lifecycle_status == 'NEW'
 
 
-def test_incident_editor_cannot_cancel_a_duplicate_without_close_permission(client):
-    sign_in(client, 'duplicate-editor', Permission.VIEW_INCIDENTS | Permission.EDIT_INCIDENT)
-    duplicate = Incident(incident_number='REVIEW-DUPLICATE', location='Duplicate call')
-    survivor = Incident(incident_number='REVIEW-ORIGINAL', location='Original call')
+@pytest.mark.parametrize(('permissions', 'expected'), [
+    (Permission.EDIT_INCIDENT, 403),
+    (Permission.CLOSE_INCIDENT, 403),
+    (Permission.EDIT_INCIDENT | Permission.CLOSE_INCIDENT, 200),
+])
+def test_duplicate_cancellation_requires_edit_and_close_permission(client, permissions, expected):
+    sign_in(client, f'duplicate-operator-{permissions}', Permission.VIEW_INCIDENTS | permissions)
+    duplicate = Incident(incident_number=f'REVIEW-DUPLICATE-{permissions}', location='Duplicate call')
+    survivor = Incident(incident_number=f'REVIEW-ORIGINAL-{permissions}', location='Original call')
     db.session.add_all([duplicate, survivor])
     db.session.commit()
     result = client.post(f'/api/core/incidents/{duplicate.id}/cancel-duplicate',
                          json={'surviving_incident_id': survivor.id})
-    assert result.status_code == 403
-    assert duplicate.lifecycle_status == 'NEW'
+    assert result.status_code == expected
+    assert duplicate.lifecycle_status == ('DUPLICATE_CANCELLED' if expected == 200 else 'NEW')
+    assert IncidentLink.query.filter_by(incident_id=duplicate.id).count() == int(expected == 200)
 
 
 def test_legacy_case_routes_unit_changes_and_import_require_permissions(client):
@@ -294,29 +300,85 @@ def test_retry_blocks_newer_pcr_event_only_for_same_job(monkeypatch):
     assert [call.args[1].id for call in mocked.call_args_list] == [first.id, second.id]
 
 
-def test_pcr_destination_key_fits_outbox_and_reconciliation_commits(client, monkeypatch):
+def test_pcr_reconciliation_replays_original_operations_in_order(client, monkeypatch):
     monkeypatch.setenv('PCR_ENABLED', '1')
     sign_in(client, 'review-pcr', Permission.ADMIN)
     incident = Incident(location='Job reconciliation')
     db.session.add(incident)
     db.session.flush()
-    pcr.enqueue_job_update(incident)
+    initial = pcr.enqueue_job_update(incident)
+    initial.status = OutboxEvent.STATUS_PUBLISHED
     arrived = pcr.enqueue_status_event(
         incident, Response.STATUS_ARRIVED_DESTINATION, datetime.utcnow())
     assert len(arrived.idempotency_key) <= OutboxEvent.idempotency_key.type.length
     assert '-ARRIVED_DESTINATION' in arrived.payload()['event_id']
+    arrived.status = OutboxEvent.STATUS_PUBLISHED
+    cancelled = pcr.enqueue_cancel(incident, 'Stand down', datetime.utcnow())
+    cancelled.status = OutboxEvent.STATUS_FAILED
+    cancelled.retry_count = 1
+    later = pcr.enqueue_job_update(incident)
+    later.retry_count = 2
+    later.next_attempt_at = datetime.utcnow() + timedelta(hours=1)
     job_id = PcrJob.query.filter_by(incident_id=incident.id).one().cad_job_id
     incident_id = incident.id
     db.session.commit()
+    original = [(event.id, event.event_type, event.payload(), event.idempotency_key)
+                for event in (initial, arrived, cancelled, later)]
+    retry_at = later.next_attempt_at
     reply = Mock()
-    reply.json.return_value = {'jobs': [{'cad_job_id': job_id, 'last_seq': 0}]}
-    monkeypatch.setattr(pcr, '_request', Mock(return_value=reply))
+    reply.json.return_value = {'jobs': [{'cad_job_id': job_id, 'last_seq': 1}]}
+    request_mock = Mock(return_value=reply)
+    monkeypatch.setattr(pcr, '_request', request_mock)
     response = client.post('/api/core/integrations/pcr/reconcile')
     assert response.status_code == 200, response.json
     assert response.json['resent'] == 1
+    assert response.json['gaps'] == []
     db.session.remove()
-    assert OutboxEvent.query.filter_by(
-        incident_id=incident_id, event_type=pcr.EVT_JOB_UPDATE).count() == 2
+    events = OutboxEvent.query.filter_by(incident_id=incident_id).order_by(
+        OutboxEvent.id).all()
+    assert [(event.id, event.event_type, event.payload(), event.idempotency_key)
+            for event in events] == original
+    assert events[0].status == OutboxEvent.STATUS_PUBLISHED
+    assert all(event.status == OutboxEvent.STATUS_PENDING for event in events[1:])
+    assert events[2].retry_count == 0
+    assert (events[3].retry_count, events[3].next_attempt_at) == (2, retry_at)
+    assert PcrJob.query.filter_by(incident_id=incident_id).one().seq == 4
+
+    request_mock.reset_mock()
+    reply.status_code, reply.content = 200, b''
+    assert pcr.deliver_pending()['sent'] == 1
+    assert pcr.deliver_pending()['sent'] == 1
+    assert pcr.deliver_pending()['sent'] == 0
+    assert [(call.args[2], call.args[3], call.kwargs['idempotency_key'])
+            for call in request_mock.call_args_list] == [
+                (f'/jobs/{job_id}/events', original[1][2], original[1][3]),
+                (f'/jobs/{job_id}/cancel', original[2][2], original[2][3]),
+            ]
+
+
+def test_pcr_reconciliation_reports_unavailable_original_operations(monkeypatch):
+    monkeypatch.setenv('PCR_ENABLED', '1')
+    incident = Incident(location='Incomplete PCR history')
+    db.session.add(incident)
+    db.session.flush()
+    first = pcr.enqueue_job_update(incident)
+    first.status = OutboxEvent.STATUS_PUBLISHED
+    pcr.enqueue_cancel(incident, 'Cancelled before retention', datetime.utcnow())
+    job = PcrJob.query.filter_by(incident_id=incident.id).one()
+    operations = OutboxEvent.query.filter_by(incident_id=incident.id)
+    operations.filter_by(event_type=pcr.EVT_CANCEL).delete()
+    db.session.commit()
+    remote = {'cad_job_id': job.cad_job_id, 'last_seq': 0}
+    reply = Mock()
+    reply.json.return_value = {'jobs': [remote]}
+    monkeypatch.setattr(pcr, '_request', Mock(return_value=reply))
+
+    assert pcr.reconcile() == {
+        'resent': 0, 'gaps': [{'cad_job_id': job.cad_job_id,
+                               'remote_seq': 0, 'local_seq': 2}]}
+    assert job.seq == 2
+    assert first.status == OutboxEvent.STATUS_PUBLISHED
+    assert operations.count() == 1
 
 
 def test_report_exports_protect_spreadsheet_cells(client):
@@ -383,11 +445,15 @@ def test_upgrade_populated_sqlite_database(tmp_path):
         assert {UUID(row.incident_uuid) for row in Incident.query.all()} == uuids
 
 
-def test_two_operators_can_route_an_intake_only_once(tmp_path):
-    file_app = create_app({
+@pytest.fixture
+def file_app(tmp_path):
+    return create_app({
         'TESTING': True, 'DISABLE_BACKGROUND_TASKS': True,
-        'SQLALCHEMY_DATABASE_URI': f'sqlite:///{tmp_path / "routing.db"}',
+        'SQLALCHEMY_DATABASE_URI': f'sqlite:///{tmp_path / "cad.db"}',
     })
+
+
+def test_two_operators_can_route_an_intake_only_once(file_app):
     with file_app.app_context():
         intake = Intake(location_text='Loading bay')
         db.session.add(intake)
@@ -419,3 +485,118 @@ def test_two_operators_can_route_an_intake_only_once(tmp_path):
         intake = db.session.get(Intake, intake_id)
         assert (intake.incident_id, intake.state, intake.row_version) == (
             incident.id, Intake.STATE_ROUTED, 2)
+
+
+def test_replacement_assignment_refreshes_incident_after_cancellation(file_app):
+    with file_app.app_context():
+        incident = Incident(location='Loading bay')
+        original = Unit(name='Original', active=True)
+        replacement = Unit(name='Replacement', active=True)
+        db.session.add_all([incident, original, replacement])
+        db.session.flush()
+        incident_id, replacement_id = incident.id, replacement.id
+        response = service.assign_unit(incident_id, original.id, actor=None)
+        response_id = response.id
+        db.session.commit()
+
+    read_assignment = Event()
+    cancellation_committed = Event()
+
+    def assign():
+        with file_app.app_context():
+            cached = db.session.get(Incident, incident_id)
+            assert cached.lifecycle_status == 'ASSIGNED'
+            read_assignment.set()
+            assert cancellation_committed.wait(timeout=5)
+            response = service.assign_unit(incident_id, replacement_id, actor=None)
+            db.session.commit()
+            return response.id
+
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        assignment = workers.submit(assign)
+        assert read_assignment.wait(timeout=5)
+        with file_app.app_context():
+            response = service.update_response_status(
+                response_id, Response.STATUS_CANCELLED, actor=None)
+            db.session.commit()
+            assert response.incident.lifecycle_status == 'PENDING'
+        cancellation_committed.set()
+        replacement_response_id = assignment.result(timeout=5)
+
+    with file_app.app_context():
+        response = db.session.get(Response, replacement_response_id)
+        assert response.status == Response.STATUS_ASSIGNED
+        assert response.incident.lifecycle_status == 'ASSIGNED'
+
+
+def test_pcr_status_enqueue_during_reconciliation_uses_next_sequence(file_app, monkeypatch):
+    monkeypatch.setenv('PCR_ENABLED', '1')
+    with file_app.app_context():
+        incident = Incident(location='PCR concurrency')
+        db.session.add(incident)
+        db.session.flush()
+        incident_id = incident.id
+        first = pcr.enqueue_job_update(incident)
+        first.status = OutboxEvent.STATUS_PUBLISHED
+        job_id = PcrJob.query.one().cad_job_id
+        db.session.commit()
+
+    reply = Mock()
+    reply.json.return_value = {'jobs': [{'cad_job_id': job_id, 'last_seq': 0}]}
+    monkeypatch.setattr(pcr, '_request', Mock(return_value=reply))
+    read_job = Event()
+    reconcile_staged = Event()
+
+    def progress():
+        with file_app.app_context():
+            incident = db.session.get(Incident, incident_id)
+            cached = PcrJob.query.one()
+            assert cached.seq == 1
+            read_job.set()
+            assert reconcile_staged.wait(timeout=5)
+            event = pcr.enqueue_status_event(
+                incident, Response.STATUS_EN_ROUTE, datetime.utcnow())
+            db.session.commit()
+            return event.payload()['seq']
+
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        progression = workers.submit(progress)
+        assert read_job.wait(timeout=5)
+        with file_app.app_context():
+            assert pcr.reconcile() == {'resent': 1, 'gaps': []}
+            db.session.flush()
+            reconcile_staged.set()
+            db.session.commit()
+        assert progression.result(timeout=5) == 2
+
+    with file_app.app_context():
+        assert PcrJob.query.one().seq == 2
+        events = OutboxEvent.query.order_by(OutboxEvent.id).all()
+        assert [(event.event_type, event.payload()['seq']) for event in events] == [
+            (pcr.EVT_JOB_UPDATE, 1), (pcr.EVT_STATUS, 2),
+        ]
+
+
+def test_pcr_enqueue_advances_latest_sequence_with_cached_job(file_app, monkeypatch):
+    monkeypatch.setenv('PCR_ENABLED', '1')
+    with file_app.app_context():
+        incident = Incident(location='PCR sequence allocation')
+        db.session.add(incident)
+        db.session.flush()
+        incident_id = incident.id
+        pcr.enqueue_job_update(incident)
+        db.session.commit()
+
+        cached_job = PcrJob.query.one()
+        assert cached_job.seq == 1
+        with file_app.app_context():
+            pcr.enqueue_job_update(db.session.get(Incident, incident_id))
+            db.session.commit()
+        assert cached_job.seq == 1
+
+        event = pcr.enqueue_status_event(
+            incident, Response.STATUS_DISPATCHED, datetime.utcnow())
+        db.session.commit()
+        assert event.payload()['seq'] == cached_job.seq == 3
+        assert [row.payload()['seq'] for row in OutboxEvent.query.order_by(
+            OutboxEvent.id)] == [1, 2, 3]

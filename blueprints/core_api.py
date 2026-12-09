@@ -510,7 +510,7 @@ def link_incident(incident_id):
 @core_api.route('/incidents/<int:incident_id>/cancel-duplicate',
                 methods=['POST'])
 @login_required
-@permission_required(Permission.CLOSE_INCIDENT)
+@permission_required(Permission.EDIT_INCIDENT | Permission.CLOSE_INCIDENT)
 def cancel_duplicate(incident_id):
     data = request.get_json(silent=True) or {}
     if not data.get('surviving_incident_id'):
@@ -629,7 +629,7 @@ def pcr_flush():
 @login_required
 @permission_required(Permission.ADMIN)
 def pcr_reconcile():
-    """Pull PCR's job list and re-send any job whose seq lags (spec §9)."""
+    """Requeue retained operations for PCR jobs whose remote sequence lags."""
     from core import pcr
     try:
         result = pcr.reconcile()
