@@ -67,6 +67,8 @@
     color: #c9d4e0;
 }
 .cad-console .table {
+    --bs-table-hover-color: #fff;
+    --bs-table-hover-bg: #1a2431;
     color: #c9d4e0;
     font-size: .74rem;
     margin-bottom: 0;

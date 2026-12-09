@@ -84,9 +84,9 @@
                             <tbody id="activeIncidents">
                                 {% for incident in incidents %}
                                 <tr class="incident-row" data-incident-id="{{ incident.id }}">
-                                    <td>{{ incident.number }}</td>
+                                    <td>{{ incident.incident_number }}</td>
                                     <td>{{ incident.location }}</td>
-                                    <td>{{ incident.problem }}</td>
+                                    <td>{{ incident.description }}</td>
                                     <td>{{ render_badge(incident.priority, 'danger' if incident.priority == 'high' else 'warning' if incident.priority == 'medium' else 'info') }}</td>
                                     <td>{{ incident.status }}</td>
                                 </tr>
@@ -258,9 +258,9 @@ function createTableRow(data, isIncident = true) {
     }
 
     const cells = isIncident ? [
-        { text: data.number },
+        { text: data.incident_number || data.number },
         { text: data.location },
-        { text: data.problem },
+        { text: data.description || data.problem },
         { 
             badge: true, 
             class: data.priority === 'high' ? 'danger' : data.priority === 'medium' ? 'warning' : 'info',
