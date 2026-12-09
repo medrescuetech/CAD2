@@ -156,7 +156,8 @@ async function importPack() {
   const p = r.preview;
   packPreview.innerHTML = `Staged pack #${esc(r.pack.id)}: ${esc(p.create)} locations, ${esc(p.rejected)} rejected` +
     (p.errors && p.errors.length ? ` — errors: ${esc(p.errors.join('; '))}` : '') +
-    ` <button class="btn btn-success btn-sm" onclick="activatePack(${esc(r.pack.id)})">Activate</button>`;
+    (p.active ? ` <button class="btn btn-success btn-sm" onclick="activatePack(${esc(r.pack.id)})">Activate</button>` :
+      ' — at least one active location is required');
 }
 
 async function activatePack(id) {

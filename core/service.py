@@ -209,8 +209,8 @@ def stage_location_pack(workspace_id, csv_text, source_filename=None,
             ('1', 'true', 'yes', 'y')
         staged.append(loc)
 
-        if any([row.get('primary_responder'), row.get('secondary_responder'),
-                row.get('response_area'), row.get('map_reference')]):
+        if active and any(loc_kwargs[field] for field in (
+                'primary_responder', 'secondary_responder', 'response_area', 'map_reference')):
             staged_rule = EventResponseRule(
                 event_workspace_id=workspace.id,
                 pack_id=pack.id,
@@ -225,6 +225,7 @@ def stage_location_pack(workspace_id, csv_text, source_filename=None,
     stats = {
         'rows': rows,
         'create': len(staged),
+        'active': sum(location.active for location in staged),
         'rejected': len(errors),
         'errors': errors[:50],
     }
@@ -245,6 +246,8 @@ def activate_location_pack(pack_id, actor=None, session=None):
     if pack.status != EventLocationPack.STATUS_STAGED:
         raise CoreError(f'Pack v{pack.version} is not staged '
                         f'(status={pack.status})', 409)
+    if pack.locations.filter_by(active=True).first() is None:
+        raise ConflictError('A location pack must contain at least one active location')
     workspace = pack.workspace
     for other in workspace.packs.filter_by(status=EventLocationPack.STATUS_ACTIVE):
         other.status = EventLocationPack.STATUS_RETIRED
@@ -291,6 +294,18 @@ def resolve_event_response(workspace_id, map_reference=None,
                             EventResponseRule.pack_id == active_pack.id)
     rules = EventResponseRule.query.filter_by(
         event_workspace_id=workspace_id, active=True).filter(pack_scope)
+    # Older imports also copied inactive location rows into the rule table.
+    matching_locations = sess.query(EventLocation.id).filter(
+        EventLocation.pack_id == EventResponseRule.pack_id,
+        EventLocation.map_reference.is_not_distinct_from(EventResponseRule.map_reference),
+        EventLocation.response_area.is_not_distinct_from(EventResponseRule.response_area),
+        EventLocation.primary_responder.is_not_distinct_from(EventResponseRule.primary_responder),
+        EventLocation.secondary_responder.is_not_distinct_from(EventResponseRule.secondary_responder),
+    )
+    rules = rules.filter(db.or_(
+        ~matching_locations.filter_by(active=False).exists(),
+        matching_locations.filter_by(active=True).exists(),
+    ))
     rule = None
     if map_reference:
         rule = rules.filter_by(map_reference=map_reference).first()
@@ -468,21 +483,35 @@ def route_intake(intake_id, target, actor, session=None):
     Creates the incident in the same transaction; one incident, one identity.
     """
     sess = session or db.session
-    intake = _get(Intake, intake_id, 'Intake')
-    if intake.state == Intake.STATE_ROUTED:
-        raise ConflictError('Intake is already routed')
-    if intake.state in Intake.CLOSED_STATES:
-        raise ConflictError(f'Intake is {intake.state}; it cannot be routed')
-
     if target == 'MAIN':
         workspace = None
         owning_app = Applications.MAIN
     else:
-        workspace = _get(EventWorkspace, int(target), 'Event workspace')
+        try:
+            workspace_id = int(target)
+        except (ValueError, TypeError):
+            raise CoreError('Target must be MAIN or an event workspace ID')
+        workspace = sess.get(EventWorkspace, workspace_id)
+        if workspace is None:
+            raise NotFoundError('Event workspace')
         if workspace.status != EventWorkspace.STATUS_ACTIVE:
             raise CoreError(f"Event workspace '{workspace.code}' is not active",
                             409)
         owning_app = Applications.EVENT
+
+    # Claim the intake before allocating a number or inserting an incident.
+    claimed = (sess.query(Intake)
+               .filter_by(id=intake_id, state=Intake.STATE_OPEN)
+               .update({Intake.state: Intake.STATE_ROUTED,
+                        Intake.row_version: Intake.row_version + 1},
+                       synchronize_session=False))
+    intake = sess.get(Intake, intake_id, populate_existing=True)
+    if intake is None:
+        raise NotFoundError('Intake')
+    if not claimed:
+        if intake.state == Intake.STATE_ROUTED:
+            raise ConflictError('Intake is already routed')
+        raise ConflictError(f'Intake is {intake.state}; it cannot be routed')
 
     correlation = uuid.uuid4().hex
     incident = Incident(
@@ -508,11 +537,9 @@ def route_intake(intake_id, target, actor, session=None):
     sess.add(incident)
     sess.flush()
 
-    intake.state = Intake.STATE_ROUTED
     intake.routed_application = owning_app
     intake.routed_at = datetime.utcnow()
     intake.incident_id = incident.id
-    intake.row_version += 1
 
     _chron(CA.INTAKE_ROUTED, incident_id=incident.id, intake_id=intake.id,
            entity_type='intake', entity_id=intake.id, actor=actor, session=sess,
@@ -741,6 +768,8 @@ def sync_unit_status(unit, session=None):
         return
     sess = session or db.session
     sess.flush()
+    if unit.status_key == 'out_of_service':
+        return
     latest = (sess.query(Response)
               .filter(Response.unit_id == unit.id,
                       Response.status.notin_(Response.TERMINAL_STATES))
@@ -748,7 +777,7 @@ def sync_unit_status(unit, session=None):
               .first())
     if latest:
         unit.status = UNIT_STATUS_FOR_RESPONSE.get(latest.status, 'assigned')
-    elif (unit.status or '').strip().lower().replace(' ', '_') in _BUSY_UNIT_STATUSES:
+    elif unit.status_key in _BUSY_UNIT_STATUSES:
         unit.status = 'available'
 
 
@@ -777,6 +806,8 @@ def assign_unit(incident_id, unit_id, actor, role='primary', session=None):
     if incident.lifecycle_status in ('CLOSED', 'CANCELLED',
                                      'DUPLICATE_CANCELLED'):
         raise ConflictError('Cannot assign units to a closed incident')
+    if not unit.active or unit.status_key == 'out_of_service':
+        raise ConflictError(f'Unit {unit.name} is out of service')
     existing = Response.query.filter_by(
         incident_id=incident.id, unit_id=unit.id).filter(
         Response.status.notin_(Response.TERMINAL_STATES)).first()
@@ -837,11 +868,12 @@ def update_response_status(response_id, new_status, actor, reason=None,
     timestamp_field = Response.STATUS_TIMESTAMP.get(new_status)
     if timestamp_field:
         setattr(response, timestamp_field, datetime.utcnow())
-    if new_status == Response.STATUS_DEALLOCATED:
-        active = Response.query.filter_by(incident_id=incident.id).filter(
-            Response.status.notin_(Response.TERMINAL_STATES),
-            Response.id != response.id).count()
-        if active == 0 and incident.lifecycle_status == 'ASSIGNED':
+    if (new_status in (Response.STATUS_CANCELLED, Response.STATUS_DEALLOCATED)
+            and incident.lifecycle_status in ('ASSIGNED', 'DISPATCHED', 'EN_ROUTE', 'ON_SCENE')):
+        active = (sess.query(Response.id).filter_by(incident_id=incident.id)
+                  .filter(Response.status.notin_(Response.TERMINAL_STATES),
+                          Response.id != response.id).first())
+        if active is None:
             incident.lifecycle_status = 'PENDING'
     if new_status in Response.TERMINAL_STATES:
         response.cleared_at = response.cleared_at or datetime.utcnow()

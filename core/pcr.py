@@ -204,8 +204,8 @@ def enqueue_status_event(incident, status, at, unit_callsign=None,
         payload['unit'] = unit_callsign
     if destination:
         payload['destination'] = destination
-    return _enqueue(incident, EVT_STATUS, payload, session,
-                    idempotency_key=f'pcr-evt-{event_id}-{job.seq}')
+    key = hashlib.sha256(f'pcr-evt-{event_id}-{job.seq}'.encode()).hexdigest()
+    return _enqueue(incident, EVT_STATUS, payload, session, idempotency_key=key)
 
 
 def enqueue_cancel(incident, reason, at, session=None):

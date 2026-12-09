@@ -42,6 +42,7 @@
             </div>
         </div>
         
+        {% if current_user.can(Permission.MANAGE_UNITS) %}
         <div class="col-md-4">
             <div class="card">
                 <div class="card-header">
@@ -54,7 +55,7 @@
                             Mark Available
                         </button>
                         {% endif %}
-                        {% if unit.status != 'Out of Service' %}
+                        {% if unit.status_key != 'out_of_service' %}
                         <button class="btn btn-danger" onclick="updateUnitStatus('{{ unit.id }}', 'Out of Service')">
                             Mark Out of Service
                         </button>
@@ -63,6 +64,7 @@
                 </div>
             </div>
         </div>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

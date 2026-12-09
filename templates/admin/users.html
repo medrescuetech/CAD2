@@ -13,9 +13,11 @@
                 <button class="btn btn-success btn-sm" onclick="exportUsers()">
                     <i class="fas fa-download"></i> Export Users
                 </button>
+                {% if current_user.can(Permission.ADMIN) %}
                 <button class="btn btn-primary btn-sm" onclick="showImportModal()">
                     <i class="fas fa-upload"></i> Import Users
                 </button>
+                {% endif %}
                 <button class="btn btn-primary btn-sm" onclick="showAddUserModal()">
                     <i class="fas fa-user-plus"></i> Add User
                 </button>

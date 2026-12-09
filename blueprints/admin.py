@@ -2409,7 +2409,7 @@ def create_user():
 
 @admin.route('/api/admin/users/import', methods=['POST'])
 @login_required
-@permission_required_ajax(Permission.MANAGE_USERS)
+@permission_required_ajax(Permission.ADMIN)
 def import_users():
     """Import users from a CSV file."""
     try:

@@ -75,7 +75,7 @@ from utils.log_setup import setup_logger  # Changed from logging_config import
 import websocket_events  # Import WebSocket event handlers
 import websocket_init  # Import WebSocket initialization
 from commands import init_db_command
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.engine import make_url
 from config import config as app_config
 from flask_wtf.csrf import CSRFProtect, generate_csrf
 from utils.security import get_csrf_token
@@ -255,17 +255,17 @@ def create_app(config_name=None):
     return app
     
 def _sanitize_engine_options(app):
-    """Drop connection-pool options that SQLite's pool classes do not accept."""
+    """Drop QueuePool settings when Flask-SQLAlchemy will use StaticPool."""
     uri = app.config.get('SQLALCHEMY_DATABASE_URI', '')
-    if not uri.startswith('sqlite'):
+    if not uri:
+        return
+    url = make_url(uri)
+    if url.get_backend_name() != 'sqlite' or url.database not in (None, '', ':memory:'):
         return
 
     options = dict(app.config.get('SQLALCHEMY_ENGINE_OPTIONS') or {})
-    for option in ('pool_size', 'max_overflow', 'pool_timeout'):
+    for option in ('pool_size', 'max_overflow', 'pool_timeout', 'poolclass'):
         options.pop(option, None)
-    options.pop('poolclass', None)
-    options.setdefault('connect_args', {'check_same_thread': False})
-    options['poolclass'] = StaticPool
     app.config['SQLALCHEMY_ENGINE_OPTIONS'] = options
 
 

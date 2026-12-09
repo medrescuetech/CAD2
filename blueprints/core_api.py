@@ -510,7 +510,7 @@ def link_incident(incident_id):
 @core_api.route('/incidents/<int:incident_id>/cancel-duplicate',
                 methods=['POST'])
 @login_required
-@permission_required(Permission.EDIT_INCIDENT)
+@permission_required(Permission.CLOSE_INCIDENT)
 def cancel_duplicate(incident_id):
     data = request.get_json(silent=True) or {}
     if not data.get('surviving_incident_id'):
@@ -632,8 +632,13 @@ def pcr_reconcile():
     """Pull PCR's job list and re-send any job whose seq lags (spec §9)."""
     from core import pcr
     try:
-        return jsonify({'success': True, **pcr.reconcile()})
+        result = pcr.reconcile()
+        commit_err = _commit()
+        if commit_err:
+            return commit_err
+        return jsonify({'success': True, **result})
     except Exception as exc:
+        db.session.rollback()
         return jsonify({'success': False, 'message': str(exc)}), 502
 
 
@@ -716,17 +721,19 @@ def dispatch_queue():
 @login_required
 @permission_required(Permission.VIEW_INCIDENTS)
 def export_incident(incident_id):
-    """Full incident bundle: record, chronology, responses, intake, messages."""
+    """Export the incident and related records the operator may access."""
     incident = Incident.query.get_or_404(incident_id)
-    from core.models import Response, UrgentMessage
+    intakes = []
+    if current_user.can(Permission.CREATE_INCIDENT):
+        intakes = [intake.to_dict() for intake in
+                   Intake.query.filter_by(incident_id=incident.id).all()]
     bundle = {
         'incident': incident.to_dict(),
         'chronology': [e.to_dict() for e in
                        chronology.history(incident_id, newest_first=False)],
         'responses': [r.to_dict() for r in
                       Response.query.filter_by(incident_id=incident_id).all()],
-        'intakes': [i.to_dict() for i in
-                    Intake.query.filter_by(incident_id=incident_id).all()],
+        'intakes': intakes,
         'urgent_messages': [u.to_dict() for u in
                             UrgentMessage.query.filter_by(
                                 incident_id=incident_id).all()],

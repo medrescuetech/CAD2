@@ -25,6 +25,7 @@ bp = Blueprint('incidents', __name__)
 # Incident CRUD operations
 @bp.route('/incidents', methods=['GET'])
 @login_required
+@permission_required(Permission.VIEW_INCIDENTS)
 @secure_endpoint(limit="30/minute")
 def get_incidents():
     """
@@ -109,6 +110,7 @@ def get_incidents():
 
 @bp.route('/incidents/<int:incident_id>', methods=['GET'])
 @login_required
+@permission_required(Permission.VIEW_INCIDENTS)
 @secure_endpoint(limit="30/minute")
 def get_incident(incident_id):
     """Get details of a specific incident."""
@@ -378,6 +380,7 @@ def get_incident_types():
 # Unit Assignment Endpoints
 @bp.route('/incidents/<int:incident_id>/units', methods=['GET'])
 @login_required
+@permission_required(Permission.VIEW_INCIDENTS)
 @secure_endpoint(limit="30/minute")
 def get_incident_units(incident_id):
     """Get all units assigned to an incident."""
@@ -533,6 +536,7 @@ def unassign_unit(incident_id, unit_id):
 # Incident Log Endpoints
 @bp.route('/incidents/<int:incident_id>/logs', methods=['GET'])
 @login_required
+@permission_required(Permission.VIEW_INCIDENTS)
 @secure_endpoint(limit="30/minute")
 def get_incident_logs(incident_id):
     """Get logs for an incident."""
@@ -549,6 +553,7 @@ def get_incident_logs(incident_id):
 
 @bp.route('/incidents/<int:incident_id>/logs', methods=['POST'])
 @login_required
+@permission_required(Permission.EDIT_INCIDENT)
 @secure_endpoint(limit="30/minute")
 def add_incident_log(incident_id):
     """Add a log entry to an incident."""

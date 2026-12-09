@@ -1,6 +1,8 @@
 import csv
 import io
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from threading import Barrier
 from uuid import UUID
 from unittest.mock import Mock
 
@@ -10,8 +12,8 @@ from sqlalchemy import create_engine, inspect, text
 
 from app import create_app
 from core import chronology, pcr, service
-from core.models import (ChronologyEntry, EventLocationPack, EventResponseRule,
-                         EventWorkspace, OutboxEvent)
+from core.models import (ChronologyEntry, EventLocation, EventLocationPack, EventResponseRule,
+                         EventWorkspace, Intake, OutboxEvent, PcrJob, Response)
 from extensions import db
 from models import Incident, Permission, Role, Unit, User
 
@@ -86,6 +88,51 @@ def test_editor_without_close_permission_cannot_close_via_legacy_routes(client):
     assert client.post(f'/incident/{incident_id}/close', json=payload).status_code == 403
     db.session.refresh(incident)
     assert incident.lifecycle_status == 'NEW'
+
+
+def test_incident_editor_cannot_cancel_a_duplicate_without_close_permission(client):
+    sign_in(client, 'duplicate-editor', Permission.VIEW_INCIDENTS | Permission.EDIT_INCIDENT)
+    duplicate = Incident(incident_number='REVIEW-DUPLICATE', location='Duplicate call')
+    survivor = Incident(incident_number='REVIEW-ORIGINAL', location='Original call')
+    db.session.add_all([duplicate, survivor])
+    db.session.commit()
+    result = client.post(f'/api/core/incidents/{duplicate.id}/cancel-duplicate',
+                         json={'surviving_incident_id': survivor.id})
+    assert result.status_code == 403
+    assert duplicate.lifecycle_status == 'NEW'
+
+
+def test_legacy_case_routes_unit_changes_and_import_require_permissions(client):
+    sign_in(client, 'delegated-user-manager', Permission.MANAGE_USERS)
+    incident = Incident(location='Restricted incident')
+    unit = Unit(name='Restricted unit')
+    db.session.add_all([incident, unit])
+    db.session.commit()
+    for path in ('', f'/{incident.id}', f'/{incident.id}/units', f'/{incident.id}/logs'):
+        assert client.get('/api/incidents' + path).status_code == 403
+    assert client.post('/api/units/status', json={
+        'unit_id': unit.id, 'status': 'out_of_service',
+    }).status_code == 403
+    assert unit.status == 'available'
+    assert client.post('/admin/api/admin/users/import').status_code == 403
+
+
+@pytest.mark.parametrize('can_access_intake', [False, True])
+def test_incident_bundle_respects_intake_permissions(client, can_access_intake):
+    permissions = Permission.VIEW_INCIDENTS
+    if can_access_intake:
+        permissions |= Permission.CREATE_INCIDENT
+    sign_in(client, f'case-export-{permissions}', permissions)
+    incident = Incident(location='Case export')
+    db.session.add(incident)
+    db.session.flush()
+    intake = Intake(incident_id=incident.id, narrative='Intake-only notes')
+    db.session.add(intake)
+    db.session.commit()
+    response = client.get(f'/api/core/incidents/{incident.id}/export')
+    assert response.status_code == 200, response.json
+    intakes = response.json['bundle']['intakes']
+    assert intakes == ([intake.to_dict()] if can_access_intake else [])
 
 
 def test_duplicate_lookup_returns_only_operational_summary(client):
@@ -165,6 +212,8 @@ def test_only_active_pack_rules_are_used():
     ]
     db.session.add_all(packs)
     db.session.flush()
+    db.session.add(EventLocation(event_workspace_id=workspace.id, pack_id=packs[1].id,
+                                 location_name='Ready for activation'))
     db.session.add_all([
         EventResponseRule(event_workspace_id=workspace.id, pack_id=pack.id,
                           response_area='A', primary_responder=str(pack.version))
@@ -178,6 +227,34 @@ def test_only_active_pack_rules_are_used():
     assert service.resolve_event_response(workspace.id, response_area='B')['primary_responder'] == 'Standalone'
     service.activate_location_pack(packs[1].id, actor=None)
     assert service.resolve_event_response(workspace.id, response_area='A')['primary_responder'] == '2'
+
+
+def test_inactive_locations_and_empty_packs_do_not_replace_live_configuration():
+    workspace = EventWorkspace(code='ACTIVE-PACK', name='Active pack')
+    db.session.add(workspace)
+    db.session.flush()
+    live, preview = service.stage_location_pack(
+        workspace.id,
+        'location_name,map_reference,response_area,primary_responder,active\n'
+        'South gate,S1,South,South crew,true\n'
+        'Staff only,N1,North,North crew,false\n')
+    assert preview['active'] == 1
+    service.activate_location_pack(live.id)
+    assert EventResponseRule.query.filter_by(pack_id=live.id).count() == 1
+    # Simulate a rule that was imported from a disabled row before the fix.
+    db.session.add(EventResponseRule(
+        event_workspace_id=workspace.id, pack_id=live.id,
+        map_reference='N1', response_area='North', primary_responder='North crew'))
+    assert service.resolve_event_response(workspace.id, map_reference='N1')['primary_responder'] is None
+    assert service.resolve_event_response(workspace.id, map_reference='S1')['primary_responder'] == 'South crew'
+
+    for csv_text in ('invalid_header\nSomewhere\n', 'location_name,active\nDisabled,false\n'):
+        empty, preview = service.stage_location_pack(workspace.id, csv_text)
+        assert preview['active'] == 0
+        with pytest.raises(service.ConflictError):
+            service.activate_location_pack(empty.id)
+        assert empty.status == EventLocationPack.STATUS_STAGED
+        assert live.status == EventLocationPack.STATUS_ACTIVE
 
 
 def test_retry_blocks_newer_pcr_event_only_for_same_job(monkeypatch):
@@ -215,6 +292,31 @@ def test_retry_blocks_newer_pcr_event_only_for_same_job(monkeypatch):
     assert pcr.deliver_pending()['sent'] == 1
     assert pcr.deliver_pending()['sent'] == 1
     assert [call.args[1].id for call in mocked.call_args_list] == [first.id, second.id]
+
+
+def test_pcr_destination_key_fits_outbox_and_reconciliation_commits(client, monkeypatch):
+    monkeypatch.setenv('PCR_ENABLED', '1')
+    sign_in(client, 'review-pcr', Permission.ADMIN)
+    incident = Incident(location='Job reconciliation')
+    db.session.add(incident)
+    db.session.flush()
+    pcr.enqueue_job_update(incident)
+    arrived = pcr.enqueue_status_event(
+        incident, Response.STATUS_ARRIVED_DESTINATION, datetime.utcnow())
+    assert len(arrived.idempotency_key) <= OutboxEvent.idempotency_key.type.length
+    assert '-ARRIVED_DESTINATION' in arrived.payload()['event_id']
+    job_id = PcrJob.query.filter_by(incident_id=incident.id).one().cad_job_id
+    incident_id = incident.id
+    db.session.commit()
+    reply = Mock()
+    reply.json.return_value = {'jobs': [{'cad_job_id': job_id, 'last_seq': 0}]}
+    monkeypatch.setattr(pcr, '_request', Mock(return_value=reply))
+    response = client.post('/api/core/integrations/pcr/reconcile')
+    assert response.status_code == 200, response.json
+    assert response.json['resent'] == 1
+    db.session.remove()
+    assert OutboxEvent.query.filter_by(
+        incident_id=incident_id, event_type=pcr.EVT_JOB_UPDATE).count() == 2
 
 
 def test_report_exports_protect_spreadsheet_cells(client):
@@ -279,3 +381,41 @@ def test_upgrade_populated_sqlite_database(tmp_path):
     restarted = create_app(config)
     with restarted.app_context():
         assert {UUID(row.incident_uuid) for row in Incident.query.all()} == uuids
+
+
+def test_two_operators_can_route_an_intake_only_once(tmp_path):
+    file_app = create_app({
+        'TESTING': True, 'DISABLE_BACKGROUND_TASKS': True,
+        'SQLALCHEMY_DATABASE_URI': f'sqlite:///{tmp_path / "routing.db"}',
+    })
+    with file_app.app_context():
+        intake = Intake(location_text='Loading bay')
+        db.session.add(intake)
+        db.session.commit()
+        intake_id = intake.id
+        # Concurrent requests need their own physical SQLite connection.
+        with db.engine.connect() as first, db.engine.connect() as second:
+            assert first.connection.driver_connection is not second.connection.driver_connection
+
+    start = Barrier(2)
+
+    def route():
+        with file_app.app_context():
+            start.wait(timeout=5)
+            try:
+                _, incident = service.route_intake(intake_id, 'MAIN', actor=None)
+                db.session.commit()
+                return incident.id
+            except service.ConflictError:
+                db.session.rollback()
+                return None
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        results = list(workers.map(lambda _: route(), range(2)))
+
+    with file_app.app_context():
+        incident = Incident.query.one()
+        assert results.count(incident.id) == results.count(None) == 1
+        intake = db.session.get(Intake, intake_id)
+        assert (intake.incident_id, intake.state, intake.row_version) == (
+            incident.id, Intake.STATE_ROUTED, 2)

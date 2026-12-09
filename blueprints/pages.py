@@ -5,7 +5,7 @@ from extensions import db, socketio
 from core import service
 from core.models import Response
 from datetime import datetime
-from blueprints.admin import permission_required
+from blueprints.admin import permission_required, permission_required_ajax
 import json
 import logging
 
@@ -548,6 +548,7 @@ def assign_unit():
 
 @pages.route('/api/units/status', methods=['POST'])
 @login_required
+@permission_required_ajax(Permission.MANAGE_UNITS)
 def update_unit_status():
     data = request.get_json(silent=True) or {}
     unit = Unit.query.get_or_404(data.get('unit_id'))

@@ -53,10 +53,12 @@ def test_unit_stays_busy_until_last_response_terminates(app):
                                        actor=admin)
         db.session.commit()
         assert unit.status == 'assigned'
+        assert a.lifecycle_status == 'PENDING'
         service.update_response_status(r2.id, Response.STATUS_DEALLOCATED,
                                        actor=admin)
         db.session.commit()
         assert unit.status == 'available'
+        assert b.lifecycle_status == 'PENDING'
 
 
 @pytest.mark.e2e
@@ -67,10 +69,13 @@ def test_out_of_service_is_preserved_on_release(app):
         resp = service.assign_unit(inc.id, unit.id, actor=admin)
         unit.status = 'out_of_service'
         db.session.commit()
-        service.update_response_status(resp.id, Response.STATUS_CANCELLED,
-                                       actor=admin)
-        db.session.commit()
-        assert unit.status == 'out_of_service'
+        for status in (Response.STATUS_DISPATCHED, Response.STATUS_EN_ROUTE,
+                       Response.STATUS_ARRIVED_SCENE, Response.STATUS_CLEAR):
+            service.update_response_status(resp.id, status, actor=admin)
+            db.session.commit()
+            assert unit.status == 'out_of_service'
+        with pytest.raises(service.ConflictError):
+            service.assign_unit(inc.id, unit.id, actor=admin)
 
 
 @pytest.mark.e2e
