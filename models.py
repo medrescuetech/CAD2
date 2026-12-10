@@ -598,6 +598,8 @@ class Incident(db.Model):
     location_id = db.Column(db.String(50))  # For reference to external location systems
     latitude = db.Column(db.Float)
     longitude = db.Column(db.Float)
+    coordinate_source = db.Column(db.String(32))
+    coordinate_accuracy_m = db.Column(db.Float)
     caller = db.Column(db.String(100))
     callback_number = db.Column(db.String(20))
     description = db.Column(db.Text)
@@ -841,6 +843,8 @@ class Incident(db.Model):
             'location_id': self.location_id,
             'latitude': self.latitude,
             'longitude': self.longitude,
+            'coordinate_source': self.coordinate_source,
+            'coordinate_accuracy_m': self.coordinate_accuracy_m,
             'caller': self.caller,
             'event_location': self.event_location.to_dict() if self.event_location else None,
             'callback_number': self.callback_number,

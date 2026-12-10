@@ -12,13 +12,49 @@ logger = logging.getLogger(__name__)
 
 bp = Blueprint('cadmain', __name__)
 
+DEFAULT_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+DEFAULT_TILE_ATTRIBUTION = '&copy; OpenStreetMap contributors'
+
+
+def _setting(name, default=None):
+    value = current_app.config.get(name)
+    if value is None:
+        value = os.environ.get(name)
+    return default if value in (None, '') else value
+
+
+def map_settings():
+    """Map panel config. Enabled unless CAD_MAP_ENABLED is 0/false/no."""
+    enabled = str(_setting('CAD_MAP_ENABLED', '1')).lower() not in (
+        '0', 'false', 'no', 'off')
+    try:
+        center = [float(v) for v in
+                  str(_setting('CAD_MAP_DEFAULT_CENTER', '0,0')).split(',')[:2]]
+        if len(center) != 2:
+            raise ValueError
+    except ValueError:
+        center = [0.0, 0.0]
+    try:
+        zoom = int(_setting('CAD_MAP_DEFAULT_ZOOM', 2))
+        max_zoom = int(_setting('CAD_MAP_MAX_ZOOM', 19))
+    except ValueError:
+        zoom, max_zoom = 2, 19
+    return {
+        'enabled': enabled,
+        'tile_url': _setting('CAD_MAP_TILE_URL', DEFAULT_TILE_URL),
+        'attribution': _setting('CAD_MAP_TILE_ATTRIBUTION',
+                                DEFAULT_TILE_ATTRIBUTION),
+        'max_zoom': max_zoom,
+        'center': center,
+        'zoom': zoom,
+    }
+
 
 @bp.route('/cad-main')
 @login_required
 @permission_required(Permission.VIEW_INCIDENTS)
 def index():
-    map_enabled = (current_app.config.get('CAD_MAP_ENABLED') or
-                   os.environ.get('CAD_MAP_ENABLED', '').lower()
-                   in ('1', 'true', 'yes'))
+    settings = map_settings()
     return current_app.custom_render_template(
-        'cadmain/index.html', title='CAD Main', map_enabled=map_enabled)
+        'cadmain/index.html', title='CAD Main',
+        map_enabled=settings['enabled'], map_settings=settings)
