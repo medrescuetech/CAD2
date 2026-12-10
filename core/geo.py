@@ -45,7 +45,7 @@ def _part_to_decimal(text):
     seconds = abs(float(nums[2])) if len(nums) > 2 else 0.0
     if minutes >= 60 or seconds >= 60:
         raise CoordinateError('Minutes and seconds must be below 60')
-    sign = -1 if deg < 0 else 1
+    sign = -1 if nums[0].startswith('-') else 1
     value = abs(deg) + minutes / 60 + seconds / 3600
     if hem in ('S', 'W'):
         sign = -1
