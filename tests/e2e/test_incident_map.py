@@ -42,7 +42,8 @@ def test_parse_formats(text, expected):
 
 
 @pytest.mark.parametrize('text', ['', 'nowhere', '95, 10', '10, 200',
-                                  "31°75'S 115°E", '1, 2, 3'])
+                                  "31°75'S 115°E", '1, 2, 3',
+                                  '31 S, 32 S', '10 E, 20 W'])
 def test_parse_rejects_invalid(text):
     with pytest.raises(geo.CoordinateError):
         geo.parse(text)

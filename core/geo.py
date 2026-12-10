@@ -72,6 +72,10 @@ def parse(text):
             'Enter coordinates as "lat, lon" (decimal or degrees/minutes/seconds)')
     lat, lat_hem = _part_to_decimal(parts[0])
     lon, lon_hem = _part_to_decimal(parts[1])
+    if lat_hem and lon_hem and \
+            (lat_hem in ('N', 'S')) == (lon_hem in ('N', 'S')):
+        raise CoordinateError(
+            'Enter one latitude (N/S) and one longitude (E/W)')
     if lat_hem in ('E', 'W') or lon_hem in ('N', 'S'):
         lat, lon = lon, lat
     return validate(lat, lon)
