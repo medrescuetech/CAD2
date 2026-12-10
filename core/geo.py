@@ -36,7 +36,7 @@ def _part_to_decimal(text):
     if text and text[0].upper() in 'NSEW':
         hem = text[0].upper()
         text = text[1:].strip()
-    nums = re.findall(r'-?\d+(?:\.\d+)?', text)
+    nums = re.findall(r'-?(?:\d+(?:\.\d*)?|\.\d+)', text)
     if not nums or len(nums) > 3:
         raise CoordinateError(f'Cannot read coordinate "{text}"')
     deg = float(nums[0])
@@ -55,7 +55,7 @@ def parse(text):
     """Parse a coordinate string into (lat, lon) decimal degrees."""
     if text is None or not str(text).strip():
         raise CoordinateError('Coordinates are required')
-    s = str(text).strip()
+    s = re.sub('[\u2212\u2012\u2013\u2014\ufe63\uff0d]', '-', str(text).strip())
     # Split on comma/semicolon, or after a latitude hemisphere letter.
     parts = re.split(r'\s*[,;]\s*', s)
     if len(parts) != 2:
