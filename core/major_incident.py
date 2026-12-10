@@ -296,13 +296,21 @@ def transfer_units(mi_id, unit_ids, actor, role='support', reason=None,
                    release_other=False, override_reason=None, session=None):
     """Bulk-commit units. All-or-nothing; each assignment is logged."""
     sess = session or db.session
+    unit_ids = list(dict.fromkeys(int(u) for u in unit_ids or []))
+    if not unit_ids:
+        raise CoreError('Select at least one unit')
+    mi = _get_mi(mi_id, sess)
+    if release_other:
+        # Lock source incidents before the destination, matching the
+        # source-then-survivor order used by cancel_as_duplicate.
+        sources = {r.incident_id for uid in unit_ids
+                   for r in _active_responses(sess, uid)} - {mi.incident_id}
+        for incident_id in sorted(sources):
+            service._lock_dispatch_incident(sess, incident_id)
     mi = _get_mi(mi_id, sess, lock=True)
     if mi.status != MajorIncident.STATUS_ACTIVE:
         raise ConflictError('Units can only be committed while the major '
                             'incident is active')
-    unit_ids = list(dict.fromkeys(int(u) for u in unit_ids or []))
-    if not unit_ids:
-        raise CoreError('Select at least one unit')
     problems, plan = [], []
     for uid in unit_ids:
         unit = sess.get(Unit, uid)
