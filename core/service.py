@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 
 from extensions import db
-from models import Incident, Unit, User
+from models import Incident, Permission, Unit, User
 from core import chronology
 from core import pcr
 from core.chronology import ChronologyAction as CA
@@ -21,8 +21,8 @@ from core.models import (Alert, AlertAcknowledgement, AgencyNotification,
                          Applications, ChronologyEntry, CodeSet, CodeSetEntry,
                          EventLocation, EventLocationPack, EventResponseRule,
                          EventWorkspace, IncidentLink, Intake,
-                         OperatorAssignment, OutboxEvent, Response,
-                         UrgentMessage)
+                         MajorIncident, OperatorAssignment, OutboxEvent,
+                         Response, UrgentMessage)
 
 
 class CoreError(Exception):
@@ -325,6 +325,14 @@ def resolve_event_response(workspace_id, map_reference=None,
         'secondary_responder': (rule.secondary_responder if rule else
                                 getattr(location, 'secondary_responder', None)),
     }
+    committed = {}
+    for key in ('primary_responder', 'secondary_responder'):
+        unit = (sess.query(Unit).filter_by(name=result[key]).first()
+                if result[key] else None)
+        mis = committed_major_incidents(unit.id, session=sess) if unit else []
+        if mis:
+            committed[key] = [m.incident_id for m in mis]
+    result['committed_to_major_incident'] = committed
     if rule or (location and (location.primary_responder
                             or location.secondary_responder)):
         _chron(CA.UNIT_RECOMMENDED, entity_type='event_response_rule',
@@ -816,7 +824,45 @@ def release_incident_responses(incident_id, actor, reason, session=None):
     return active
 
 
-def assign_unit(incident_id, unit_id, actor, role='primary', session=None):
+def committed_major_incidents(unit_id, exclude_incident_id=None, session=None):
+    """Open major incidents the unit is actively committed to (design 15)."""
+    sess = session or db.session
+    query = (sess.query(MajorIncident)
+             .join(Response, Response.incident_id == MajorIncident.incident_id)
+             .filter(Response.unit_id == unit_id,
+                     Response.status.notin_(Response.TERMINAL_STATES),
+                     MajorIncident.status.in_(MajorIncident.OPEN_STATES)))
+    if exclude_incident_id is not None:
+        query = query.filter(MajorIncident.incident_id != exclude_incident_id)
+    return query.all()
+
+
+def _check_major_commitment(incident, unit, actor, override_reason, sess):
+    committed = committed_major_incidents(unit.id, incident.id, session=sess)
+    if not committed:
+        return
+    names = ', '.join(f'#{m.incident_id} {m.name}' for m in committed)
+    if not override_reason:
+        raise ConflictError(
+            f'Unit {unit.name} is committed to major incident {names}; '
+            'an authorised override with a reason is required')
+    if actor is not None and not (actor.can(Permission.MANAGE_UNITS) or
+                                  actor.can(Permission.ADMIN)):
+        raise CoreError('Overriding a major-incident commitment requires '
+                        'unit management permission', 403)
+    for target in [incident.id] + [m.incident_id for m in committed]:
+        _chron(CA.MAJOR_COMMITMENT_OVERRIDE, incident_id=target,
+               entity_type='unit', entity_id=unit.id, actor=actor,
+               session=sess, severity=ChronologyEntry.SEVERITY_WARNING,
+               summary=f'Committed unit {unit.name} diverted to incident '
+                       f'#{incident.id}: {override_reason}',
+               payload={'unit_id': unit.id, 'to_incident_id': incident.id,
+                        'committed_to': [m.incident_id for m in committed],
+                        'reason': override_reason})
+
+
+def assign_unit(incident_id, unit_id, actor, role='primary', session=None,
+                override_reason=None, commitment_checked=False):
     """Assign a unit: creates a Response with its own lifecycle (design 9.2)."""
     sess = session or db.session
     incident = _lock_dispatch_incident(sess, incident_id)
@@ -835,6 +881,8 @@ def assign_unit(incident_id, unit_id, actor, role='primary', session=None):
         raise ConflictError(
             f'Unit {unit.name} already has active response '
             f'{existing.response_uuid}')
+    if not commitment_checked:
+        _check_major_commitment(incident, unit, actor, override_reason, sess)
 
     max_seq = (sess.query(db.func.max(Response.sequence_no))
                .filter_by(incident_id=incident.id).scalar() or 0)
