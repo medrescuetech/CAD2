@@ -7,7 +7,7 @@ This module defines configuration classes for different environments.
 import os
 import secrets
 from datetime import timedelta
-from sqlalchemy.pool import StaticPool, QueuePool
+from sqlalchemy.pool import QueuePool
 
 class Config:
     """Base configuration class."""
@@ -22,10 +22,6 @@ class Config:
     # Database Settings
     SQLALCHEMY_DATABASE_URI = os.environ.get('DATABASE_URL') or 'sqlite:///app.db'
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    SQLALCHEMY_ENGINE_OPTIONS = {
-        'connect_args': {'check_same_thread': False},  # Allow SQLite to be used with multiple threads
-        'poolclass': StaticPool  # Use a single connection for all threads
-    }
     
     # Application Base URL
     BASE_URL = os.environ.get('BASE_URL') or 'http://localhost:5000'
@@ -81,6 +77,8 @@ class Config:
     # Rate Limiting
     RATELIMIT_DEFAULT = "200 per day, 50 per hour"
     RATELIMIT_STRATEGY = "fixed-window"
+    # CAD Main polls dispatch data every 10 seconds (360 requests/hour).
+    CAD_CONSOLE_RATELIMIT = os.environ.get('CAD_CONSOLE_RATELIMIT', '900 per hour')
     
     # Geospatial Settings
     DEFAULT_LATITUDE = -20.7256  # Port Hedland, WA
@@ -150,6 +148,7 @@ class ProductionConfig(Config):
         # Configure production-specific handlers
         import logging
         from logging.handlers import RotatingFileHandler
+        os.makedirs('logs', exist_ok=True)
         file_handler = RotatingFileHandler(
             'logs/error.log',
             maxBytes=Config.LOG_MAX_BYTES,

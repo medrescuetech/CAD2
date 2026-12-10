@@ -2,8 +2,10 @@ from flask import Blueprint, render_template, request, jsonify, flash, redirect,
 from flask_login import login_required, current_user
 from models import Incident, Unit, IncidentLog, UnitAssignment, PickupPoint, DailyLog, Permission, Location, User, AMPDSProtocol
 from extensions import db, socketio
+from core import service
+from core.models import Response
 from datetime import datetime
-from blueprints.admin import permission_required
+from blueprints.admin import permission_required, permission_required_ajax
 import json
 import logging
 
@@ -21,7 +23,7 @@ def index():
     """Main dashboard page."""
     try:
         logger.info(f"User {current_user.username} accessed index page")
-        active_units = Unit.query.filter(Unit.status != 'Out of Service').all()
+        active_units = Unit.in_service().all()
         
         # Modified to use a different query approach that explicitly selects columns
         # to avoid the missing incident_type_id column
@@ -41,23 +43,13 @@ def index():
             Incident.created_at,
             Incident.updated_at
         ).filter(
-            Incident.status.in_(['active', 'pending'])
+            Incident.status.in_([Incident.STATUS_OPEN, Incident.STATUS_PENDING, 'active'])
         ).order_by(Incident.priority.desc()).all()
-        
-        # Process units for template
-        for unit in active_units:
-            unit.status_class = {
-                'Available': 'success',
-                'Assigned': 'warning',
-                'En Route': 'info',
-                'On Scene': 'primary',
-                'Busy': 'danger'
-            }.get(unit.status, 'secondary')
         
         # Calculate stats
         stats = {
             'active_units': len(active_units),
-            'available_units': len([u for u in active_units if u.status == 'Available']),
+            'available_units': len([u for u in active_units if u.is_available]),
             'active_incidents': len(active_incidents),
             'total_units': Unit.query.count(),
             'total_incidents': Incident.query.count()
@@ -72,10 +64,10 @@ def index():
 @login_required
 def dashboard():
     active_incidents = Incident.query.filter(
-        Incident.status.in_(['active', 'pending'])
+        Incident.status.in_([Incident.STATUS_OPEN, Incident.STATUS_PENDING, 'active'])
     ).order_by(Incident.priority.desc(), Incident.created_at.desc()).all()
     
-    available_units = Unit.query.filter_by(status='Available').all()
+    available_units = [u for u in Unit.in_service().all() if u.is_available]
     
     return current_app.custom_render_template('dashboard.html', title='Dashboard', incidents=active_incidents, units=available_units)
 
@@ -111,7 +103,6 @@ def incident(incident_id=None):
             # Update existing incident
             incident.incident_type = request.form.get('incident_type')
             incident.priority = request.form.get('priority')
-            incident.status = request.form.get('status')
             incident.location = request.form.get('location')
             incident.description = request.form.get('description')
             incident.updated_at = datetime.utcnow()
@@ -180,8 +171,8 @@ def new_incident():
         flash('Incident created successfully.', 'success')
         return redirect(url_for('pages.view_incident', incident_id=incident.id))
         
-    # GET request - render the incident form
-    return current_app.custom_render_template('incidents/create.html', title='New Incident')
+    # GET request - render the incident form (incident.html doubles as the create form)
+    return current_app.custom_render_template('incident.html', title='New Incident', incident=None)
 
 @pages.route('/incidents/<int:incident_id>')
 @login_required
@@ -211,7 +202,7 @@ def view_incident(incident_id):
         return redirect(url_for('pages.view_incident', incident_id=incident_id))
     
     # GET request - render the incident form with existing data
-    return current_app.custom_render_template('incidents/view.html', title='Incident', incident=incident)
+    return current_app.custom_render_template('incident.html', title='Incident', incident=incident)
 
 @pages.route('/incidents/<int:incident_id>/edit', methods=['GET', 'POST'])
 @login_required
@@ -254,7 +245,7 @@ def edit_incident(incident_id):
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
 
-    return current_app.custom_render_template('incidents/edit.html', title='Edit Incident', incident=incident)
+    return redirect(url_for('pages.view_incident', incident_id=incident_id))
 
 @pages.route('/incident/<int:incident_id>/status', methods=['POST'])
 @login_required
@@ -273,16 +264,22 @@ def update_incident_status(incident_id):
             return jsonify({'error': 'Status is required'}), 400
             
         old_status = incident.status
-        incident.status = new_status
-        
-        # Log the status change
-        log = IncidentLog(
-            incident_id=incident.id,
-            user_id=current_user.id,
-            action='STATUS_CHANGE',
-            details=f'Status changed from {old_status} to {new_status}'
-        )
-        db.session.add(log)
+        if new_status == Incident.STATUS_CLOSED:
+            if not current_user.can(Permission.CLOSE_INCIDENT):
+                return jsonify({'error': 'Permission denied'}), 403
+            service.close_incident(
+                incident.id, data.get('outcome') or 'resolved_on_scene',
+                data.get('closure_note'), actor=current_user)
+        elif old_status == Incident.STATUS_CLOSED:
+            return jsonify({'error': 'Use the reopen endpoint to reopen an incident'}), 409
+        elif new_status in (Incident.STATUS_OPEN, Incident.STATUS_PENDING):
+            incident.status = new_status
+        else:
+            return jsonify({'error': 'Invalid status'}), 400
+
+        incident.add_log_entry(
+            f'Status changed from {old_status} to {new_status}',
+            current_user.id, type='status')
         
         db.session.commit()
         
@@ -294,6 +291,9 @@ def update_incident_status(incident_id):
         
         return jsonify({'success': True, 'status': new_status})
         
+    except service.CoreError as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), exc.status
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
@@ -365,103 +365,65 @@ def close_incident(incident_id):
     """Close an incident."""
     incident = Incident.query.get_or_404(incident_id)
     
-    if not current_user.has_permission(Permission.EDIT_INCIDENTS):
+    if not current_user.has_permission(Permission.CLOSE_INCIDENT):
         return jsonify({'error': 'Permission denied'}), 403
         
+    data = request.get_json(silent=True) or {}
     try:
-        # Update incident status
-        incident.status = 'CLOSED'
-        incident.updated_at = datetime.utcnow()
-        
-        # Log the closure
-        log = IncidentLog(
-            incident_id=incident.id,
-            user_id=current_user.id,
-            action='CLOSED',
-            details=f'Incident closed by {current_user.username}'
-        )
-        db.session.add(log)
-        
-        # Release assigned units
-        for assignment in incident.units:
-            unit = Unit.query.get(assignment.unit_id)
-            if unit and unit.current_incident_id == incident.id:
-                unit.status = 'available'
-                unit.current_incident_id = None
-        
+        service.release_incident_responses(
+            incident.id, current_user,
+            reason=f'Incident closed by {current_user.username}')
+        service.close_incident(
+            incident.id, data.get('outcome') or 'resolved_on_scene',
+            data.get('closure_note') or f'Closed by {current_user.username}',
+            actor=current_user)
+        incident.add_log_entry(f'Incident closed by {current_user.username}',
+                               current_user.id, type='status')
         db.session.commit()
-        
-        # Notify via WebSocket
-        socketio.emit('incident_update', {
-            'incident_id': incident.id,
-            'status': 'CLOSED'
-        })
-        
-        return jsonify({'success': True})
-        
-    except Exception as e:
+    except service.CoreError as exc:
         db.session.rollback()
-        return jsonify({'error': str(e)}), 400
+        return jsonify({'error': str(exc)}), exc.status
+
+    socketio.emit('incident_update', {
+        'incident_id': incident.id,
+        'status': 'CLOSED'
+    })
+    return jsonify({'success': True})
+
+
+def _assign_unit_via_core(incident_id, unit_id):
+    """Legacy assignment endpoints delegate to the shared core response model."""
+    if not current_user.has_permission(Permission.EDIT_INCIDENTS):
+        return jsonify({'error': 'Permission denied'}), 403
+    if not unit_id:
+        return jsonify({'error': 'Unit ID is required'}), 400
+    Incident.query.get_or_404(incident_id)
+    unit = Unit.query.get_or_404(unit_id)
+    if not unit.is_available:
+        return jsonify({
+            'error': f'Unit {unit.name} is not available ({unit.status})'
+        }), 400
+    try:
+        response = service.assign_unit(incident_id, unit.id, actor=current_user)
+        db.session.commit()
+    except service.CoreError as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), exc.status
+    socketio.emit('unit_update', {
+        'unit_id': unit.id,
+        'status': unit.status,
+        'incident_id': incident_id
+    })
+    return jsonify({'success': True, 'response_id': response.id})
+
 
 @pages.route('/incident/<int:incident_id>/assign_unit', methods=['POST'])
 @login_required
 def assign_unit_to_incident(incident_id):
     """Assign a unit to an incident."""
     incident = Incident.query.get_or_404(incident_id)
-    
-    if not current_user.has_permission(Permission.EDIT_INCIDENTS):
-        return jsonify({'error': 'Permission denied'}), 403
-        
-    try:
-        data = request.get_json()
-        unit_id = data.get('unit_id')
-        
-        if not unit_id:
-            return jsonify({'error': 'Unit ID is required'}), 400
-            
-        unit = Unit.query.get_or_404(unit_id)
-        
-        # Check if unit is available
-        if unit.status != 'available':
-            return jsonify({
-                'error': f'Unit {unit.unit_number} is not available ({unit.status})'
-            }), 400
-            
-        # Create assignment
-        assignment = UnitAssignment(
-            incident_id=incident.id,
-            unit_id=unit.id,
-            status='dispatched'
-        )
-        db.session.add(assignment)
-        
-        # Update unit status
-        unit.status = 'dispatched'
-        unit.current_incident_id = incident.id
-        
-        # Log the assignment
-        log = IncidentLog(
-            incident_id=incident.id,
-            user_id=current_user.id,
-            action='UNIT_ASSIGNED',
-            details=f'Unit {unit.unit_number} assigned to incident'
-        )
-        db.session.add(log)
-        
-        db.session.commit()
-        
-        # Notify via WebSocket
-        socketio.emit('unit_update', {
-            'unit_id': unit.id,
-            'status': 'dispatched',
-            'incident_id': incident.id
-        })
-        
-        return jsonify({'success': True})
-        
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'error': str(e)}), 400
+    data = request.get_json(silent=True) or {}
+    return _assign_unit_via_core(incident.id, data.get('unit_id'))
 
 @pages.route('/ampds')
 @login_required
@@ -513,10 +475,9 @@ def units():
 @login_required
 def unit_detail(unit_id):
     unit = Unit.query.get_or_404(unit_id)
-    current_assignment = UnitAssignment.query.filter_by(
-        unit_id=unit_id,
-        status='assigned'
-    ).first()
+    current_assignment = (Response.query.filter_by(unit_id=unit_id)
+                          .filter(Response.status.notin_(Response.TERMINAL_STATES))
+                          .order_by(Response.updated_at.desc()).first())
     return current_app.custom_render_template('units/unit.html', title='Unit', unit=unit, current_assignment=current_assignment)
 
 @pages.route('/map')
@@ -571,10 +532,10 @@ def monitor():
         Incident.created_by_id,
         Incident.updated_by_id
     ).filter(
-        Incident.status.in_(['active', 'pending'])
+        Incident.status.in_([Incident.STATUS_OPEN, Incident.STATUS_PENDING, 'active'])
     ).order_by(Incident.priority.desc(), Incident.created_at.desc()).all()
     
-    units = Unit.query.filter(Unit.status != 'Out of Service').all()
+    units = Unit.in_service().all()
     
     return current_app.custom_render_template('monitor.html', title='Monitor', incidents=incidents, units=units)
 
@@ -582,78 +543,39 @@ def monitor():
 @pages.route('/api/units/assign', methods=['POST'])
 @login_required
 def assign_unit():
-    data = request.json
-    unit_id = data.get('unit_id')
-    incident_id = data.get('incident_id')
-    
-    unit = Unit.query.get_or_404(unit_id)
-    incident = Incident.query.get_or_404(incident_id)
-    
-    if unit.status != 'Available':
-        return jsonify({'error': 'Unit is not available'}), 400
-    
-    assignment = UnitAssignment(
-        incident_id=incident_id,
-        unit_id=unit_id,
-        status='assigned',
-        dispatched_by_id=current_user.id
-    )
-    
-    unit.status = 'Assigned'
-    unit.current_incident_id = incident_id
-    
-    log = IncidentLog(
-        incident_id=incident_id,
-        user_id=current_user.id,
-        action='unit_assigned',
-        details=f'Unit {unit.unit_number} assigned to incident'
-    )
-    
-    db.session.add(assignment)
-    db.session.add(log)
-    db.session.commit()
-    
-    # Emit socket event for real-time updates
-    socketio.emit('unit_assigned', {
-        'unit_id': unit_id,
-        'incident_id': incident_id,
-        'status': 'Assigned'
-    })
-    
-    return jsonify({'success': True})
+    data = request.get_json(silent=True) or {}
+    return _assign_unit_via_core(data.get('incident_id'), data.get('unit_id'))
 
 @pages.route('/api/units/status', methods=['POST'])
 @login_required
+@permission_required_ajax(Permission.MANAGE_UNITS)
 def update_unit_status():
-    data = request.json
-    unit_id = data.get('unit_id')
-    new_status = data.get('status')
-    
-    unit = Unit.query.get_or_404(unit_id)
+    data = request.get_json(silent=True) or {}
+    unit = Unit.query.get_or_404(data.get('unit_id'))
+    new_status = (data.get('status') or '').strip().lower().replace(' ', '_')
+    if not new_status:
+        return jsonify({'error': 'status is required'}), 400
+
+    active = (Response.query.filter_by(unit_id=unit.id)
+              .filter(Response.status.notin_(Response.TERMINAL_STATES)).first())
+    if active and new_status == 'available':
+        return jsonify({
+            'error': f'Unit {unit.name} has an active response on incident '
+                     f'{active.incident_id}; clear it in CAD Main first'
+        }), 409
+
     old_status = unit.status
     unit.status = new_status
-    unit.last_status_change = datetime.utcnow()
-    
-    if new_status == 'Available':
-        unit.current_incident_id = None
-    
-    if unit.current_incident_id:
-        log = IncidentLog(
-            incident_id=unit.current_incident_id,
-            user_id=current_user.id,
-            action='unit_status_changed',
-            details=f'Unit {unit.unit_number} status changed from {old_status} to {new_status}'
-        )
-        db.session.add(log)
-    
+    if active:
+        active.incident.add_log_entry(
+            f'Unit {unit.name} status changed from {old_status} to {new_status}',
+            current_user.id, type='status')
     db.session.commit()
-    
-    # Emit socket event for real-time updates
+
     socketio.emit('unit_status_changed', {
-        'unit_id': unit_id,
+        'unit_id': unit.id,
         'status': new_status
     })
-    
     return jsonify({'success': True})
 
 @pages.route('/login')
