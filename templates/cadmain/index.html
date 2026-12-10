@@ -2,7 +2,7 @@
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/cad.css') }}">
 {% if map_enabled %}
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
 {% endif %}
 {% endblock %}
 {% block content %}
@@ -65,6 +65,30 @@
           <span class="badge bg-secondary" id="incStatus"></span>
         </div>
         <div class="card-body small" id="incMeta"></div>
+      </div>
+      <div class="card mb-2" id="pinCard">
+        <div class="card-header"><h6 class="mb-0">Location pin</h6></div>
+        <div class="card-body small">
+          <div id="pinCurrent" class="mb-1"></div>
+          <div class="row g-1 align-items-center">
+            <div class="col-12"><input class="form-control form-control-sm" id="pinInput"
+              placeholder="-31.9523, 115.8613 or 31&deg;57'08&quot;S 115&deg;51'41&quot;E"></div>
+            <div class="col-4"><select class="form-select form-select-sm" id="pinSource">
+              <option value="manual">manual</option><option value="map_pin">map_pin</option>
+              <option value="caller">caller</option><option value="device_gps">device_gps</option>
+              <option value="geocode">geocode</option><option value="location_pack">location_pack</option>
+            </select></div>
+            <div class="col-3"><input class="form-control form-control-sm" id="pinAccuracy"
+              placeholder="&plusmn; m" type="number" min="0"></div>
+            <div class="col-5 d-flex gap-1">
+              <button class="btn btn-primary btn-sm" id="pinSave" onclick="savePin()">Save pin</button>
+              {% if map_enabled %}<button class="btn btn-outline-secondary btn-sm" id="pinPick"
+                onclick="togglePinPick()">Pick on map</button>{% endif %}
+              <button class="btn btn-outline-danger btn-sm" onclick="clearPin()">Clear</button>
+            </div>
+          </div>
+          <div id="pinPreview" class="text-muted mt-1"></div>
+        </div>
       </div>
       <div class="card mb-2 border-danger" id="urgentCard" style="display:none">
         <div class="card-header"><h6 class="mb-0 text-danger">Urgent messages</h6></div>
@@ -145,8 +169,15 @@
     </div>
     {% if map_enabled %}
     <div class="card mt-2">
-      <div class="card-header"><h6 class="mb-0">Map</h6></div>
-      <div id="cadMap" style="height:320px"></div>
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h6 class="mb-0">Map</h6>
+        <div class="small">
+          <span id="mapHint" class="text-muted me-2"></span>
+          <label class="form-check-label"><input type="checkbox" class="form-check-input"
+            id="showRefs" checked onchange="refreshRefs()"> Reference locations</label>
+        </div>
+      </div>
+      <div id="cadMap" style="height:360px"></div>
     </div>
     {% endif %}
     </div>
@@ -245,6 +276,7 @@ async function openDetail(id) {
   exportCsv.href = `/api/core/incidents/${inc.id}/chronology.csv`;
   incMeta.innerHTML = `Owner: ${esc(inc.owning_application||'—')} · Priority: ${esc(inc.priority||'—')} ·
     Caller: ${esc(inc.caller||'—')} ${esc(inc.callback_number||'')}<br>${esc(inc.description||'')}`;
+  renderPin();
   const pendingUrgent = (b.urgent_messages || []).filter(m => !m.acknowledged_at);
   urgentCard.style.display = pendingUrgent.length ? '' : 'none';
   urgentList.innerHTML = pendingUrgent.map(m => `<li class="list-group-item d-flex justify-content-between align-items-center">
@@ -323,6 +355,56 @@ async function reopenInc() {
   if (r.success) openDetail(inc.id); else alert(r.message || 'Failed');
 }
 
+function dms(v, pos, neg) {
+  const h = v >= 0 ? pos : neg; v = Math.abs(v);
+  let d = Math.floor(v), m = Math.floor((v - d) * 60);
+  let s = Math.round(((v - d) * 60 - m) * 600) / 10;
+  if (s >= 60) { s = 0; m += 1; } if (m >= 60) { m = 0; d += 1; }
+  return `${d}\u00b0${String(m).padStart(2,'0')}'${s.toFixed(1).padStart(4,'0')}"${h}`;
+}
+function coordText(lat, lon) {
+  return `${lat.toFixed(6)}, ${lon.toFixed(6)} \u00b7 ${dms(lat,'N','S')} ${dms(lon,'E','W')}`;
+}
+function renderPin() {
+  pinPreview.textContent = '';
+  pinInput.value = '';
+  pinAccuracy.value = '';
+  if (inc.latitude == null || inc.longitude == null) {
+    pinCurrent.innerHTML = '<span class="text-muted">No fixed coordinates</span>';
+  } else {
+    pinCurrent.innerHTML = `${esc(coordText(inc.latitude, inc.longitude))}
+      <span class="text-muted">(${esc(inc.coordinate_source||'unknown source')}${
+      inc.coordinate_accuracy_m != null ? ' \u00b1' + esc(inc.coordinate_accuracy_m) + ' m' : ''})</span>`;
+  }
+  {% if map_enabled %}if (cadMap) { setPinPick(false); highlightSelected(); }{% endif %}
+}
+let pinTimer = null;
+pinInput.addEventListener('input', () => {
+  clearTimeout(pinTimer);
+  const q = pinInput.value.trim();
+  if (!q) { pinPreview.textContent = ''; return; }
+  pinTimer = setTimeout(async () => {
+    const r = await api('/geo/parse?q=' + encodeURIComponent(q));
+    pinPreview.textContent = r.success ? coordText(r.latitude, r.longitude) : (r.message || 'Invalid');
+    pinPreview.className = 'mt-1 ' + (r.success ? 'text-muted' : 'text-danger');
+  }, 300);
+});
+async function postPin(body) {
+  const r = await api(`/incidents/${inc.id}/coordinates`, {method: 'POST',
+    body: JSON.stringify({row_version: inc.row_version, ...body})});
+  if (r.success) { openDetail(inc.id); {% if map_enabled %}if (cadMap) refreshMap();{% endif %} }
+  else alert(r.message || 'Pin update failed');
+}
+function savePin() {
+  if (!pinInput.value.trim()) { alert('Enter coordinates or pick on map'); return; }
+  const acc = pinAccuracy.value === '' ? null : parseFloat(pinAccuracy.value);
+  postPin({coordinates: pinInput.value, source: pinSource.value, accuracy_m: acc});
+}
+function clearPin() {
+  if (inc.latitude == null) return;
+  if (confirm('Clear the fixed coordinates for this incident?')) postPin({clear: true});
+}
+
 const meId = {{ current_user.id }};
 
 async function loadTransfers() {
@@ -359,32 +441,85 @@ async function closeInc() {
 }
 
 {% if map_enabled %}
-let cadMap = null, markers = [];
+const MAP_CFG = {{ map_settings | tojson }};
+let cadMap = null, markers = {}, refLayer = null, pickMarker = null, pinPick = false, fitted = false;
 function initMap() {
-  cadMap = L.map('cadMap', {zoomControl: true}).setView([0, 0], 2);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-              {maxZoom: 19, attribution: '&copy; OpenStreetMap'}).addTo(cadMap);
+  cadMap = L.map('cadMap', {zoomControl: true}).setView(MAP_CFG.center, MAP_CFG.zoom);
+  L.tileLayer(MAP_CFG.tile_url,
+              {maxZoom: MAP_CFG.max_zoom, attribution: MAP_CFG.attribution}).addTo(cadMap);
+  refLayer = L.layerGroup().addTo(cadMap);
+  cadMap.on('click', e => { if (pinPick) placePick(e.latlng); });
+}
+function placePick(latlng) {
+  latlng = latlng.wrap();
+  if (!pickMarker) {
+    pickMarker = L.marker(latlng, {draggable: true, opacity: 0.8})
+      .bindTooltip('Proposed pin (drag to adjust, then Save pin)').addTo(cadMap);
+    pickMarker.on('dragend', () => placePick(pickMarker.getLatLng()));
+  }
+  pickMarker.setLatLng(latlng);
+  pinInput.value = `${latlng.lat.toFixed(6)}, ${latlng.lng.toFixed(6)}`;
+  pinSource.value = 'map_pin';
+  pinPreview.textContent = coordText(latlng.lat, latlng.lng);
+  pinPreview.className = 'mt-1 text-muted';
+}
+function setPinPick(on) {
+  pinPick = !!on && !!inc;
+  if (!pinPick && pickMarker) { pickMarker.remove(); pickMarker = null; }
+  const btn = document.getElementById('pinPick');
+  if (btn) btn.classList.toggle('active', pinPick);
+  mapHint.textContent = pinPick ? `Click the map to place incident #${inc.id}` : '';
+  cadMap.getContainer().style.cursor = pinPick ? 'crosshair' : '';
+}
+function togglePinPick() {
+  if (!cadMap || !inc) return;
+  setPinPick(!pinPick);
+  if (pinPick && inc.latitude != null) placePick(L.latLng(inc.latitude, inc.longitude));
+}
+function highlightSelected() {
+  for (const [id, m] of Object.entries(markers))
+    m.setOpacity(!inc || String(inc.id) === id ? 1 : 0.5);
+  if (inc && markers[inc.id]) cadMap.panTo(markers[inc.id].getLatLng());
 }
 async function refreshMap() {
   const r = await api('/incidents?open=1');
   if (!r.success) return;
-  markers.forEach(m => m.remove());
-  markers = [];
+  Object.values(markers).forEach(m => m.remove());
+  markers = {};
   const pts = [];
   for (const i of r.incidents || []) {
     if (i.latitude == null || i.longitude == null) continue;
     const m = L.marker([i.latitude, i.longitude])
       .bindTooltip(`#${esc(i.id)} ${esc(i.location||'')} (${esc(i.lifecycle_status||'')})`);
+    m.on('click', () => { if (!pinPick) openDetail(i.id); });
     m.addTo(cadMap);
-    markers.push(m);
+    markers[i.id] = m;
     pts.push([i.latitude, i.longitude]);
   }
-  if (pts.length) cadMap.fitBounds(pts, {padding: [30, 30], maxZoom: 14});
+  if (pts.length && !fitted) { cadMap.fitBounds(pts, {padding: [30, 30], maxZoom: 14}); fitted = true; }
+  if (inc) for (const [id, m] of Object.entries(markers))
+    m.setOpacity(String(inc.id) === id ? 1 : 0.5);
+}
+async function refreshRefs() {
+  if (!cadMap) return;
+  refLayer.clearLayers();
+  if (!showRefs.checked) return;
+  const r = await api('/map/reference-locations');
+  if (!r.success) return;
+  for (const p of r.locations || []) {
+    const label = [p.name, p.map_reference, p.response_area, p.type].filter(Boolean).join(' \u00b7 ');
+    L.circleMarker([p.latitude, p.longitude], {radius: 5, weight: 1,
+      color: p.kind === 'event_location' ? '#6f42c1' : '#198754', fillOpacity: 0.6})
+      .bindTooltip(esc(label)).addTo(refLayer);
+  }
 }
 function startMap() {
   try { initMap(); }
   catch (error) { console.error('Map unavailable', error); cadMap = null; }
-  if (cadMap) refreshMap().catch(error => console.error('Map unavailable', error));
+  if (cadMap) {
+    refreshMap().catch(error => console.error('Map unavailable', error));
+    refreshRefs().catch(error => console.error('Reference locations unavailable', error));
+  }
 }
 {% endif %}
 loadUnits();
@@ -394,6 +529,6 @@ setInterval(() => { loadQueue(); loadOpen(); loadTransfers();
   {% if map_enabled %}if (cadMap) refreshMap().catch(error => console.error('Map unavailable', error));{% endif %} }, 10000);
 </script>
 {% if map_enabled %}
-<script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onload="startMap()"></script>
+<script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" onload="startMap()"></script>
 {% endif %}
 {% endblock %}

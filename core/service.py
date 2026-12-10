@@ -14,6 +14,7 @@ from datetime import datetime
 from extensions import db
 from models import Incident, Unit, User
 from core import chronology
+from core import geo
 from core import pcr
 from core.chronology import ChronologyAction as CA
 from core.identifiers import new_incident_number, new_event_case_alias
@@ -652,6 +653,58 @@ def acknowledge_urgent_message(urgent_message_id, actor, session=None):
 # Incident field edits and concurrency
 # ---------------------------------------------------------------------------
 
+def _validated_coordinate_fields(incident, fields):
+    """Validate fixed incident coordinates (design 9.1, 17.6.7)."""
+    fields = dict(fields)
+    has_lat = 'latitude' in fields
+    has_lon = 'longitude' in fields
+    if has_lat or has_lon:
+        lat = fields.get('latitude', incident.latitude)
+        lon = fields.get('longitude', incident.longitude)
+        if lat is None and lon is None:
+            fields['latitude'] = fields['longitude'] = None
+        elif lat is None or lon is None:
+            raise CoreError('Latitude and longitude must be set together')
+        else:
+            try:
+                fields['latitude'], fields['longitude'] = geo.validate(lat, lon)
+            except geo.CoordinateError as exc:
+                raise CoreError(str(exc))
+    if fields.get('coordinate_source') is not None and \
+            fields['coordinate_source'] not in geo.COORDINATE_SOURCES:
+        raise CoreError(
+            'coordinate_source must be one of: ' +
+            ', '.join(geo.COORDINATE_SOURCES))
+    if fields.get('coordinate_accuracy_m') is not None:
+        try:
+            acc = float(fields['coordinate_accuracy_m'])
+        except (TypeError, ValueError):
+            raise CoreError('coordinate_accuracy_m must be a number')
+        if acc < 0:
+            raise CoreError('coordinate_accuracy_m cannot be negative')
+        fields['coordinate_accuracy_m'] = acc
+    return fields
+
+
+def set_incident_coordinates(incident_id, actor, expected_version,
+                             coordinates=None, latitude=None, longitude=None,
+                             source='manual', accuracy_m=None,
+                             source_application=Applications.MAIN,
+                             session=None):
+    """Set or clear fixed incident coordinates from text or numbers."""
+    if coordinates is not None and str(coordinates).strip():
+        try:
+            latitude, longitude = geo.parse(coordinates)
+        except geo.CoordinateError as exc:
+            raise CoreError(str(exc))
+    fields = {'latitude': latitude, 'longitude': longitude,
+              'coordinate_source': source if latitude is not None else None,
+              'coordinate_accuracy_m': accuracy_m if latitude is not None else None}
+    return update_incident_fields(
+        incident_id, fields, actor, expected_version,
+        source_application=source_application, session=session)
+
+
 def update_incident_fields(incident_id, fields, actor, expected_version,
                            source_application=Applications.MAIN, session=None):
     """Update incident fields with optimistic concurrency (design 16.3)."""
@@ -666,8 +719,10 @@ def update_incident_fields(incident_id, fields, actor, expected_version,
             f'Incident was modified (version {incident.row_version}); '
             'refresh and retry')
     editable = ('location', 'description', 'caller', 'callback_number',
-                'latitude', 'longitude', 'priority', 'resolution',
+                'latitude', 'longitude', 'coordinate_source',
+                'coordinate_accuracy_m', 'priority', 'resolution',
                 'type_text', 'ampds_code', 'event_location_id')
+    fields = _validated_coordinate_fields(incident, fields)
     correlation = uuid.uuid4().hex
     changed = False
     for field, new_value in fields.items():
