@@ -451,6 +451,7 @@ function initMap() {
   cadMap.on('click', e => { if (pinPick) placePick(e.latlng); });
 }
 function placePick(latlng) {
+  latlng = latlng.wrap();
   if (!pickMarker) {
     pickMarker = L.marker(latlng, {draggable: true, opacity: 0.8})
       .bindTooltip('Proposed pin (drag to adjust, then Save pin)').addTo(cadMap);
