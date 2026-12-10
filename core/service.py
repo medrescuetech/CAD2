@@ -881,6 +881,10 @@ def assign_unit(incident_id, unit_id, actor, role='primary', session=None,
         raise ConflictError(
             f'Unit {unit.name} already has active response '
             f'{existing.response_uuid}')
+    own_major = _open_major_incident(incident.id, sess)
+    if own_major and own_major.status != MajorIncident.STATUS_ACTIVE:
+        raise ConflictError('Major incident is demobilising; no further units '
+                            'can be committed')
     if not commitment_checked:
         _check_major_commitment(incident, unit, actor, override_reason, sess)
 
@@ -1169,6 +1173,9 @@ def cancel_as_duplicate(incident_id, surviving_id, actor, reason=None,
     _get(Incident, surviving_id, 'Surviving incident')
     if incident.lifecycle_status == 'DUPLICATE_CANCELLED':
         raise ConflictError('Incident already cancelled as duplicate')
+    if _open_major_incident(incident.id, sess):
+        raise ConflictError('Stand down the major incident before cancelling '
+                            'it as a duplicate')
     link_incidents(incident_id, surviving_id, IncidentLink.REL_DUPLICATE,
                    actor=actor, reason=reason, session=sess)
     release_incident_responses(
@@ -1211,7 +1218,16 @@ def validate_closure(incident, session=None):
         incident_id=incident.id, state=OperatorAssignment.STATE_OFFERED).count()
     if open_transfers:
         blockers.append(f'{open_transfers} operator transfer(s) unresolved')
+    if _open_major_incident(incident.id, sess):
+        blockers.append('major incident not stood down')
     return blockers
+
+
+def _open_major_incident(incident_id, sess):
+    return (sess.query(MajorIncident)
+            .filter(MajorIncident.incident_id == incident_id,
+                    MajorIncident.status.in_(MajorIncident.OPEN_STATES))
+            .first())
 
 
 def close_incident(incident_id, outcome, closure_note, actor, session=None):

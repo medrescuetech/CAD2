@@ -451,3 +451,51 @@ def test_major_incident_pages(app, client):
     units = client.get(f'/api/core/major-incidents/{mi_id}/candidate-units').get_json()['units']
     row = next(u for u in units if u['id'] == unit_id)
     assert row['committed_to'] == [] and not row['on_this_incident']
+
+
+@pytest.mark.e2e
+def test_related_calls_edge_cases(app):
+    with app.app_context():
+        admin = _admin()
+        inc, mi = _activate(admin, lat=-25.0, lon=135.0)
+        area = mi_service.set_location(mi.id, 'INCIDENT_AREA', 'Area', admin,
+                                       latitude=-25.0, longitude=135.0,
+                                       radius_m=1000)
+        half = service.create_intake({'location_text': 'Lat only'}, actor=admin)
+        half.latitude = -25.0
+        near = service.create_intake({'location_text': 'Near'}, actor=admin)
+        near.latitude, near.longitude = -25.001, 135.0
+        db.session.commit()
+        ids = {(c['type'], c['id']) for c in mi_service.pending_related_calls(mi.id)}
+        assert ('intake', near.id) in ids and ('intake', half.id) not in ids
+        assert not [c for c in mi_service.pending_related_calls(
+            mi.id, include_intakes=False) if c['type'] == 'intake']
+
+        mi_service.close_location(area.id, admin)
+        db.session.commit()
+        assert mi.to_dict()['area'] is None
+        assert not mi_service.pending_related_calls(mi.id)
+
+
+@pytest.mark.e2e
+def test_parent_incident_guarded_while_major_open(app):
+    with app.app_context():
+        admin = _admin()
+        inc, mi = _activate(admin)
+        survivor = _incident(location='Survivor')
+        assert 'major incident not stood down' in service.validate_closure(inc)
+        with pytest.raises(service.ConflictError):
+            service.cancel_as_duplicate(inc.id, survivor.id, admin)
+        db.session.rollback()
+
+        mi_service.start_demobilisation(mi.id, admin)
+        db.session.commit()
+        (unit,) = _units(1)
+        with pytest.raises(service.ConflictError) as exc:
+            service.assign_unit(inc.id, unit.id, admin)
+        assert 'demobilising' in str(exc.value)
+        db.session.rollback()
+
+        mi_service.stand_down(mi.id, admin)
+        db.session.commit()
+        assert 'major incident not stood down' not in service.validate_closure(inc)

@@ -34,8 +34,8 @@ def _run(fn, status=200, key=None):
     return jsonify(payload), status
 
 
-def _dict(obj):
-    return obj.to_dict() if hasattr(obj, 'to_dict') else obj
+def _can_view_intakes():
+    return current_user.can(Permission.CREATE_INCIDENT)
 
 
 @major_incident_api.route('/major-incidents', methods=['GET'])
@@ -76,7 +76,7 @@ def activate_major_incident(incident_id):
 @permission_required(Permission.VIEW_INCIDENTS)
 def get_workspace(mi_id):
     try:
-        data = mi_service.workspace(mi_id)
+        data = mi_service.workspace(mi_id, include_intakes=_can_view_intakes())
     except service.CoreError as e:
         return _err(e)
     return jsonify({'success': True, 'workspace': data})
@@ -192,7 +192,8 @@ def update_casualties(mi_id):
 @permission_required(Permission.VIEW_INCIDENTS)
 def related_calls(mi_id):
     try:
-        calls = mi_service.pending_related_calls(mi_id)
+        calls = mi_service.pending_related_calls(
+            mi_id, include_intakes=_can_view_intakes())
     except service.CoreError as e:
         return _err(e)
     return jsonify({'success': True, 'related_calls': calls})
@@ -246,7 +247,7 @@ def stand_down(mi_id):
 @permission_required(Permission.EXPORT_INCIDENTS)
 def export_major_incident(mi_id):
     try:
-        data = mi_service.export(mi_id)
+        data = mi_service.export(mi_id, include_intakes=_can_view_intakes())
     except service.CoreError as e:
         return _err(e)
     body = json.dumps(data, indent=2, default=str)

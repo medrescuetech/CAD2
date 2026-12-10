@@ -31,9 +31,13 @@ def _chron(mi, action, actor, sess, **kwargs):
 
 
 def _get_mi(mi_id, sess, lock=False):
-    mi = sess.get(MajorIncident, mi_id, populate_existing=lock)
+    """Load a workspace; lock=True serialises writers on the parent incident."""
+    mi = sess.get(MajorIncident, mi_id)
     if mi is None:
         raise NotFoundError('Major incident')
+    if lock:
+        service._lock_dispatch_incident(sess, mi.incident_id)
+        mi = sess.get(MajorIncident, mi_id, populate_existing=True)
     return mi
 
 
@@ -121,7 +125,7 @@ def activate(incident_id, actor, name=None, coordination_channel=None,
 
 def update(mi_id, fields, actor, expected_version, session=None):
     sess = session or db.session
-    mi = _get_mi(mi_id, sess)
+    mi = _get_mi(mi_id, sess, lock=True)
     _require_open(mi)
     if expected_version != mi.row_version:
         raise ConflictError(f'Major incident was modified (version '
@@ -160,7 +164,7 @@ def update(mi_id, fields, actor, expected_version, session=None):
 def assign_role(mi_id, role, holder_name, actor, unit_id=None, user_id=None,
                 agency=None, contact=None, role_label=None, session=None):
     sess = session or db.session
-    mi = _get_mi(mi_id, sess)
+    mi = _get_mi(mi_id, sess, lock=True)
     _require_open(mi)
     if role not in MajorIncidentRole.ROLES:
         raise CoreError('role must be one of: ' + ', '.join(MajorIncidentRole.ROLES))
@@ -205,7 +209,8 @@ def relieve_role(role_id, actor, note=None, session=None):
     entry = sess.get(MajorIncidentRole, role_id)
     if entry is None:
         raise NotFoundError('Role')
-    mi = _get_mi(entry.major_incident_id, sess)
+    mi = _get_mi(entry.major_incident_id, sess, lock=True)
+    sess.refresh(entry)
     if entry.relieved_at is not None:
         raise ConflictError('Role holder already relieved')
     _relieve(mi, entry, actor, sess, note=note)
@@ -215,7 +220,7 @@ def relieve_role(role_id, actor, note=None, session=None):
 def set_location(mi_id, kind, name, actor, latitude=None, longitude=None,
                  radius_m=None, description=None, session=None):
     sess = session or db.session
-    mi = _get_mi(mi_id, sess)
+    mi = _get_mi(mi_id, sess, lock=True)
     _require_open(mi)
     if kind not in MajorIncidentLocation.KINDS:
         raise CoreError('kind must be one of: ' + ', '.join(MajorIncidentLocation.KINDS))
@@ -247,6 +252,9 @@ def set_location(mi_id, kind, name, actor, latitude=None, longitude=None,
 def _close_location(mi, loc, actor, sess, correlation=None):
     loc.active = False
     loc.closed_at = datetime.utcnow()
+    if loc.kind == 'INCIDENT_AREA':
+        mi.area_latitude = mi.area_longitude = mi.area_radius_m = None
+        _bump(mi)
     _chron(mi, CA.MAJOR_LOCATION_CLOSED, actor, sess, correlation_id=correlation,
            entity_type='major_incident_location', entity_id=loc.id,
            summary=f'{loc.kind.replace("_", " ").title()} closed: {loc.name}',
@@ -258,9 +266,10 @@ def close_location(location_id, actor, session=None):
     loc = sess.get(MajorIncidentLocation, location_id)
     if loc is None:
         raise NotFoundError('Location')
+    mi = _get_mi(loc.major_incident_id, sess, lock=True)
+    sess.refresh(loc)
     if not loc.active:
         raise ConflictError('Location already closed')
-    mi = _get_mi(loc.major_incident_id, sess)
     _close_location(mi, loc, actor, sess)
     return loc
 
@@ -287,7 +296,7 @@ def transfer_units(mi_id, unit_ids, actor, role='support', reason=None,
                    release_other=False, override_reason=None, session=None):
     """Bulk-commit units. All-or-nothing; each assignment is logged."""
     sess = session or db.session
-    mi = _get_mi(mi_id, sess)
+    mi = _get_mi(mi_id, sess, lock=True)
     if mi.status != MajorIncident.STATUS_ACTIVE:
         raise ConflictError('Units can only be committed while the major '
                             'incident is active')
@@ -354,7 +363,7 @@ def transfer_units(mi_id, unit_ids, actor, role='support', reason=None,
 def log_message(mi_id, kind, source, text, actor, source_ref=None,
                 direction='IN', resource_type=None, quantity=None, session=None):
     sess = session or db.session
-    mi = _get_mi(mi_id, sess)
+    mi = _get_mi(mi_id, sess, lock=True)
     _require_open(mi)
     if kind not in MajorIncidentMessage.KINDS:
         raise CoreError('kind must be one of: ' + ', '.join(MajorIncidentMessage.KINDS))
@@ -405,9 +414,10 @@ def update_resource_request(message_id, status, actor, note=None, session=None):
         raise NotFoundError('Resource request')
     if status not in MajorIncidentMessage.REQUEST_STATES or status == 'OPEN':
         raise CoreError('status must be ACKNOWLEDGED, FULFILLED or CANCELLED')
+    mi = _get_mi(msg.major_incident_id, sess, lock=True)
+    sess.refresh(msg)
     if msg.request_status in ('FULFILLED', 'CANCELLED'):
         raise ConflictError(f'Request already {msg.request_status.lower()}')
-    mi = _get_mi(msg.major_incident_id, sess)
     before = msg.request_status
     msg.request_status = status
     msg.resolution_note = note
@@ -425,7 +435,7 @@ def update_casualties(mi_id, counts, actor, mode='set', note=None,
                       source=None, session=None):
     """Set or add casualty counts by triage category."""
     sess = session or db.session
-    mi = _get_mi(mi_id, sess)
+    mi = _get_mi(mi_id, sess, lock=True)
     _require_open(mi)
     if mode not in ('set', 'add'):
         raise CoreError('mode must be set or add')
@@ -464,8 +474,12 @@ def update_casualties(mi_id, counts, actor, mode='set', note=None,
 # Related calls
 # ---------------------------------------------------------------------------
 
-def pending_related_calls(mi_id, session=None):
-    """Open incidents/intakes linked to, or located inside, the incident area."""
+def pending_related_calls(mi_id, include_intakes=True, session=None):
+    """Open incidents/intakes linked to, or located inside, the incident area.
+
+    Intakes are Call Taker records; callers without intake access pass
+    include_intakes=False.
+    """
     sess = session or db.session
     mi = _get_mi(mi_id, sess)
     linked = set()
@@ -495,10 +509,11 @@ def pending_related_calls(mi_id, session=None):
                 'distance_m': round(dist) if dist is not None else None,
                 'created_at': inc.created_at.isoformat() if inc.created_at else None,
             })
-    if has_area:
+    if has_area and include_intakes:
         for intake in sess.query(Intake).filter(
                 Intake.state == Intake.STATE_OPEN,
-                Intake.latitude.isnot(None)).all():
+                Intake.latitude.isnot(None),
+                Intake.longitude.isnot(None)).all():
             dist = distance_m(mi.area_latitude, mi.area_longitude,
                               intake.latitude, intake.longitude)
             if dist <= mi.area_radius_m:
@@ -521,7 +536,7 @@ def pending_related_calls(mi_id, session=None):
 
 def start_demobilisation(mi_id, actor, reason=None, session=None):
     sess = session or db.session
-    mi = _get_mi(mi_id, sess)
+    mi = _get_mi(mi_id, sess, lock=True)
     if mi.status != MajorIncident.STATUS_ACTIVE:
         raise ConflictError(f'Major incident is {mi.status}')
     mi.status = MajorIncident.STATUS_DEMOBILISING
@@ -537,7 +552,7 @@ def start_demobilisation(mi_id, actor, reason=None, session=None):
 def demobilise_units(mi_id, unit_ids, actor, reason=None, session=None):
     """Release units in the given order and verify each returns to the pool."""
     sess = session or db.session
-    mi = _get_mi(mi_id, sess)
+    mi = _get_mi(mi_id, sess, lock=True)
     if mi.status != MajorIncident.STATUS_DEMOBILISING:
         raise ConflictError('Start demobilisation before releasing units')
     unit_ids = list(dict.fromkeys(int(u) for u in unit_ids or []))
@@ -583,7 +598,7 @@ def demobilise_units(mi_id, unit_ids, actor, reason=None, session=None):
 
 def stand_down(mi_id, actor, note=None, session=None):
     sess = session or db.session
-    mi = _get_mi(mi_id, sess)
+    mi = _get_mi(mi_id, sess, lock=True)
     if mi.status != MajorIncident.STATUS_DEMOBILISING:
         raise ConflictError('Start demobilisation before standing down')
     remaining = (sess.query(Response).filter_by(incident_id=mi.incident_id)
@@ -624,7 +639,7 @@ def stand_down(mi_id, actor, note=None, session=None):
 # Read models
 # ---------------------------------------------------------------------------
 
-def workspace(mi_id, session=None):
+def workspace(mi_id, include_intakes=True, session=None):
     sess = session or db.session
     mi = _get_mi(mi_id, sess)
     incident = sess.get(Incident, mi.incident_id)
@@ -659,13 +674,14 @@ def workspace(mi_id, session=None):
                                MajorIncidentMessage.id.desc()).all()],
         'responses': responses,
         'committed_units': sum(1 for r in responses if r['active']),
-        'related_calls': pending_related_calls(mi.id, session=sess),
+        'related_calls': pending_related_calls(
+            mi.id, include_intakes=include_intakes, session=sess),
     }
 
 
-def export(mi_id, session=None):
+def export(mi_id, include_intakes=True, session=None):
     sess = session or db.session
-    data = workspace(mi_id, session=sess)
+    data = workspace(mi_id, include_intakes=include_intakes, session=sess)
     data['chronology'] = [e.to_dict() for e in chronology.history(
         data['major_incident']['incident_id'], newest_first=False, session=sess)]
     data['exported_at'] = datetime.utcnow().isoformat()
