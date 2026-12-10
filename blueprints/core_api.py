@@ -412,7 +412,8 @@ def assign_unit(incident_id):
     try:
         response = service.assign_unit(
             incident_id, data['unit_id'], actor=current_user,
-            role=data.get('role', 'primary'))
+            role=data.get('role', 'primary'),
+            override_reason=data.get('override_reason'))
     except service.CoreError as e:
         return _err(e)
     commit_err = _commit()

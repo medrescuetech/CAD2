@@ -32,6 +32,10 @@
           <div id="xferEmpty" class="p-3 text-muted small" style="display:none">No transfers.</div>
         </div>
       </div>
+      <div class="card mb-2 border-danger" id="majorCard" style="display:none">
+        <div class="card-header"><h6 class="mb-0 text-danger">Major incidents</h6></div>
+        <ul class="list-group list-group-flush small" id="majorList"></ul>
+      </div>
       <div class="card">
         <div class="card-header"><h6 class="mb-0">Open incidents</h6></div>
         <div class="card-body p-0">
@@ -126,6 +130,7 @@
               placeholder="Reopen reason"></div>
             <div class="col-4"><button class="btn btn-outline-success btn-sm w-100"
               onclick="reopenInc()">Reopen</button></div>
+            <div class="col-12 mt-1" id="majorBox"></div>
             <div class="col-12 mt-1">
               <a class="btn btn-outline-secondary btn-sm" id="exportJson">Export JSON</a>
               <a class="btn btn-outline-secondary btn-sm" id="exportCsv">Chronology CSV</a>
@@ -263,6 +268,8 @@ async function openDetail(id) {
         onclick="advance(${esc(resp.id)},'${esc(n)}')">${esc(n)}</button>`).join('')}</td></tr>`;
   }
 
+  loadMajorFor(inc.id);
+
   const ct = document.querySelector('#chronTable tbody');
   ct.innerHTML = '';
   for (const e of (b.chronology || []).slice(-50).reverse())
@@ -270,10 +277,47 @@ async function openDetail(id) {
       <td>${esc(e.action_type)}</td><td>${esc(e.summary_text||'')}</td></tr>`;
 }
 
-async function assignUnit() {
+async function assignUnit(overrideReason) {
   const r = await api(`/incidents/${inc.id}/responses`, {method: 'POST',
-    body: JSON.stringify({unit_id: parseInt(unitSelect.value), role: roleSelect.value})});
-  if (r.success) { openDetail(inc.id); loadUnits(); } else alert(r.message || 'Assign failed');
+    body: JSON.stringify({unit_id: parseInt(unitSelect.value), role: roleSelect.value,
+                          override_reason: overrideReason || null})});
+  if (r.success) { openDetail(inc.id); loadUnits(); return; }
+  if (!overrideReason && /committed to major incident/.test(r.message || '')) {
+    const reason = prompt(`${r.message}\n\nAuthorised override reason:`);
+    if (reason) return assignUnit(reason);
+    return;
+  }
+  alert(r.message || 'Assign failed');
+}
+
+async function loadMajorFor(id) {
+  const r = await api(`/incidents/${id}/major-incident`);
+  const mi = r.success && r.major_incident;
+  majorBox.innerHTML = mi && mi.status !== 'STOOD_DOWN'
+    ? `<a class="btn btn-danger btn-sm" href="/cad-main/major-incidents/${esc(mi.id)}">Open major-incident workspace</a>`
+    : `<div class="input-group input-group-sm">
+        <input class="form-control" id="miName" placeholder="Major incident name">
+        <input class="form-control" id="miChannel" placeholder="Coordination channel">
+        <button class="btn btn-outline-danger" onclick="declareMajor()">Declare major incident</button></div>`
+      + (mi ? `<a class="small" href="/cad-main/major-incidents/${esc(mi.id)}">Stood-down workspace</a>` : '');
+}
+
+async function declareMajor() {
+  if (!confirm('Declare a major incident on this incident?')) return;
+  const r = await api(`/incidents/${inc.id}/major-incident`, {method: 'POST',
+    body: JSON.stringify({name: miName.value || null, coordination_channel: miChannel.value || null})});
+  if (r.success) window.location = `/cad-main/major-incidents/${r.major_incident.id}`;
+  else alert(r.message || 'Declare failed');
+}
+
+async function loadMajors() {
+  const r = await api('/major-incidents');
+  if (!r || !r.success) return;
+  const list = r.major_incidents || [];
+  majorCard.style.display = list.length ? '' : 'none';
+  majorList.innerHTML = list.map(m => `<li class="list-group-item d-flex justify-content-between">
+    <a href="/cad-main/major-incidents/${esc(m.id)}">${esc(m.name)}</a>
+    <span>#${esc(m.incident_id)} <span class="badge bg-danger">${esc(m.status)}</span></span></li>`).join('');
 }
 
 async function advance(respId, status) {
@@ -388,8 +432,8 @@ function startMap() {
 }
 {% endif %}
 loadUnits();
-loadQueue(); loadOpen(); loadTransfers();
-setInterval(() => { loadQueue(); loadOpen(); loadTransfers();
+loadQueue(); loadOpen(); loadTransfers(); loadMajors();
+setInterval(() => { loadQueue(); loadOpen(); loadTransfers(); loadMajors();
   if (!inc) loadUnits();
   {% if map_enabled %}if (cadMap) refreshMap().catch(error => console.error('Map unavailable', error));{% endif %} }, 10000);
 </script>

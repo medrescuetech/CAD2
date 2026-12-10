@@ -1018,3 +1018,179 @@ class CrewLinkRosterEntry(db.Model):
             'endorsements': json.loads(self.endorsements_json) if self.endorsements_json else [],
             'synced_at': self.synced_at.isoformat() if self.synced_at else None,
         }
+
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
+class MajorIncident(db.Model):
+    """Major-incident workspace layered on one CAD Main incident (section 15)."""
+    __tablename__ = 'major_incident'
+
+    STATUS_ACTIVE = 'ACTIVE'
+    STATUS_DEMOBILISING = 'DEMOBILISING'
+    STATUS_STOOD_DOWN = 'STOOD_DOWN'
+    OPEN_STATES = (STATUS_ACTIVE, STATUS_DEMOBILISING)
+
+    CASUALTY_CATEGORIES = ('immediate', 'urgent', 'delayed', 'minor',
+                           'deceased', 'uninjured', 'unknown')
+
+    id = db.Column(db.Integer, primary_key=True)
+    incident_id = db.Column(db.Integer, db.ForeignKey('incidents.id'),
+                            nullable=False, unique=True, index=True)
+    name = db.Column(db.String(200), nullable=False)
+    status = db.Column(db.String(16), default=STATUS_ACTIVE, nullable=False,
+                       index=True)
+    coordination_channel = db.Column(db.String(128))
+    declared_reason = db.Column(db.Text)
+    area_latitude = db.Column(db.Float)
+    area_longitude = db.Column(db.Float)
+    area_radius_m = db.Column(db.Float)
+    casualties_json = db.Column(db.Text)
+    activated_by_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    activated_at = db.Column(db.DateTime, default=datetime.utcnow)
+    demobilisation_started_at = db.Column(db.DateTime)
+    stood_down_by_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    stood_down_at = db.Column(db.DateTime)
+    row_version = db.Column(db.Integer, default=1, nullable=False)
+
+    incident = db.relationship('Incident')
+
+    def casualties(self):
+        return json.loads(self.casualties_json) if self.casualties_json else {}
+
+    def to_dict(self):
+        counts = self.casualties()
+        return {
+            'id': self.id,
+            'incident_id': self.incident_id,
+            'name': self.name,
+            'status': self.status,
+            'coordination_channel': self.coordination_channel,
+            'declared_reason': self.declared_reason,
+            'area': ({'latitude': self.area_latitude,
+                      'longitude': self.area_longitude,
+                      'radius_m': self.area_radius_m}
+                     if self.area_latitude is not None else None),
+            'casualties': counts,
+            'casualties_total': sum(v for k, v in counts.items()
+                                    if k != 'uninjured'),
+            'activated_by_id': self.activated_by_id,
+            'activated_at': _iso(self.activated_at),
+            'demobilisation_started_at': _iso(self.demobilisation_started_at),
+            'stood_down_by_id': self.stood_down_by_id,
+            'stood_down_at': _iso(self.stood_down_at),
+            'row_version': self.row_version,
+        }
+
+
+class MajorIncidentRole(db.Model):
+    """Command role holder; relieved holders are retained as history."""
+    __tablename__ = 'major_incident_role'
+
+    ROLES = ('INCIDENT_CONTROLLER', 'COMMUNICATIONS_COORDINATOR', 'LIAISON',
+             'SAFETY_OFFICER', 'STAGING_OFFICER', 'TRIAGE_OFFICER',
+             'TRANSPORT_OFFICER', 'CASUALTY_CLEARING_OFFICER', 'OTHER')
+
+    id = db.Column(db.Integer, primary_key=True)
+    major_incident_id = db.Column(db.Integer, db.ForeignKey('major_incident.id'),
+                                  nullable=False, index=True)
+    role = db.Column(db.String(40), nullable=False)
+    role_label = db.Column(db.String(128))
+    holder_name = db.Column(db.String(200), nullable=False)
+    unit_id = db.Column(db.Integer, db.ForeignKey('unit.id'))
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    agency = db.Column(db.String(128))
+    contact = db.Column(db.String(128))
+    assigned_by_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    assigned_at = db.Column(db.DateTime, default=datetime.utcnow)
+    relieved_at = db.Column(db.DateTime)
+
+    def to_dict(self):
+        return {
+            'id': self.id, 'major_incident_id': self.major_incident_id,
+            'role': self.role, 'role_label': self.role_label,
+            'holder_name': self.holder_name, 'unit_id': self.unit_id,
+            'user_id': self.user_id, 'agency': self.agency,
+            'contact': self.contact, 'assigned_by_id': self.assigned_by_id,
+            'assigned_at': _iso(self.assigned_at),
+            'relieved_at': _iso(self.relieved_at),
+            'current': self.relieved_at is None,
+        }
+
+
+class MajorIncidentLocation(db.Model):
+    """Structured command locations: area, control point, staging, centres."""
+    __tablename__ = 'major_incident_location'
+
+    KINDS = ('INCIDENT_AREA', 'CONTROL_POINT', 'STAGING_AREA',
+             'CASUALTY_CLEARING', 'FORWARD_COMMAND', 'FUNCTIONAL_CENTRE',
+             'TRIAGE_AREA', 'HELICOPTER_LANDING', 'OTHER')
+
+    id = db.Column(db.Integer, primary_key=True)
+    major_incident_id = db.Column(db.Integer, db.ForeignKey('major_incident.id'),
+                                  nullable=False, index=True)
+    kind = db.Column(db.String(32), nullable=False)
+    name = db.Column(db.String(200), nullable=False)
+    description = db.Column(db.Text)
+    latitude = db.Column(db.Float)
+    longitude = db.Column(db.Float)
+    radius_m = db.Column(db.Float)
+    active = db.Column(db.Boolean, default=True, nullable=False)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    closed_at = db.Column(db.DateTime)
+
+    def to_dict(self):
+        return {
+            'id': self.id, 'major_incident_id': self.major_incident_id,
+            'kind': self.kind, 'name': self.name,
+            'description': self.description, 'latitude': self.latitude,
+            'longitude': self.longitude, 'radius_m': self.radius_m,
+            'active': self.active, 'created_by_id': self.created_by_id,
+            'created_at': _iso(self.created_at),
+            'closed_at': _iso(self.closed_at),
+        }
+
+
+class MajorIncidentMessage(db.Model):
+    """Communications log, situation reports and resource requests."""
+    __tablename__ = 'major_incident_message'
+
+    KIND_COMMUNICATION = 'COMMUNICATION'
+    KIND_SITREP = 'SITREP'
+    KIND_RESOURCE_REQUEST = 'RESOURCE_REQUEST'
+    KINDS = (KIND_COMMUNICATION, KIND_SITREP, KIND_RESOURCE_REQUEST)
+    SOURCES = ('RADIO', 'PHONE', 'FACE_TO_FACE', 'UNIT', 'AGENCY', 'CAD',
+               'MESSAGE', 'OTHER')
+    REQUEST_STATES = ('OPEN', 'ACKNOWLEDGED', 'FULFILLED', 'CANCELLED')
+
+    id = db.Column(db.Integer, primary_key=True)
+    major_incident_id = db.Column(db.Integer, db.ForeignKey('major_incident.id'),
+                                  nullable=False, index=True)
+    kind = db.Column(db.String(24), nullable=False, index=True)
+    source = db.Column(db.String(24), nullable=False)
+    source_ref = db.Column(db.String(128))
+    direction = db.Column(db.String(8), default='IN')
+    text = db.Column(db.Text, nullable=False)
+    resource_type = db.Column(db.String(128))
+    quantity = db.Column(db.Integer)
+    request_status = db.Column(db.String(16))
+    resolution_note = db.Column(db.Text)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    resolved_at = db.Column(db.DateTime)
+
+    def to_dict(self):
+        return {
+            'id': self.id, 'major_incident_id': self.major_incident_id,
+            'kind': self.kind, 'source': self.source,
+            'source_ref': self.source_ref, 'direction': self.direction,
+            'text': self.text, 'resource_type': self.resource_type,
+            'quantity': self.quantity, 'request_status': self.request_status,
+            'resolution_note': self.resolution_note,
+            'created_by_id': self.created_by_id,
+            'created_at': _iso(self.created_at),
+            'resolved_at': _iso(self.resolved_at),
+        }
