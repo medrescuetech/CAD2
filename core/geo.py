@@ -40,8 +40,9 @@ def _part_to_decimal(text):
     if not nums or len(nums) > 3:
         raise CoordinateError(f'Cannot read coordinate "{text}"')
     deg = float(nums[0])
-    minutes = float(nums[1]) if len(nums) > 1 else 0.0
-    seconds = float(nums[2]) if len(nums) > 2 else 0.0
+    # A dash before minutes/seconds is a separator, not a sign.
+    minutes = abs(float(nums[1])) if len(nums) > 1 else 0.0
+    seconds = abs(float(nums[2])) if len(nums) > 2 else 0.0
     if minutes >= 60 or seconds >= 60:
         raise CoordinateError('Minutes and seconds must be below 60')
     sign = -1 if deg < 0 else 1
