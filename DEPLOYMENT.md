@@ -31,13 +31,21 @@ create indexes.
 | `CAD_MAP_ENABLED` | no | off | `1` enables the map panel on CAD Main |
 | `CAD_CONSOLE_RATELIMIT` | no | `900 per hour` | per-operator limit for each CAD Main polling endpoint |
 | `PCR_ENABLED` | no | off | `1` enables PCR push integration |
-| `PCR_CLIENT` | w/ PCR | — | `{client}` path segment at pcr.akgmed.org |
+| `PCR_CLIENT` | w/ PCR | — | `{client}` path segment at pcr.epcr.com.au |
 | `PCR_API_KEY` | w/ PCR | — | `pcrk_<keyid>_<secret>` |
-| `PCR_BASE_URL` | no | `https://pcr.akgmed.org` | PCR API root |
+| `PCR_BASE_URL` | no | `https://pcr.epcr.com.au` | PCR API root |
+| `PCR_USE_QUERY_FALLBACK` | no | off | `1` uses `/cad-api.php?c={client}&r=/v1/...` |
 | `PCR_REQUIRE_SIGNING` | no | off | `1` sends HMAC-SHA256 body signature |
+| `PCR_SIGNING_SECRET` | w/ signing | — | separate HMAC signing secret from PCR admin |
+| `PCR_WEBHOOK_SECRET` | w/ webhooks | `PCR_SIGNING_SECRET` | HMAC secret verifying Phase 2 callbacks at `/api/core/integrations/pcr/webhook` |
 | `PCR_STORE_CALLER` | no | off | `1` includes caller name/number in PCR jobs |
 | `PCR_POLL_S` | no | `5` | outbox flush interval seconds |
 | `PCR_TIMEOUT_S` | no | `15` | HTTP timeout per PCR call |
+| `CREWLINK_ENABLED` | no | off | `1` enables CrewLink read-only event/roster sync |
+| `CREWLINK_BASE_URL` | w/ CrewLink | — | CrewLink server root (e.g. `https://crewlink.example.com`) |
+| `CREWLINK_EMPLOYER` | w/ CrewLink | — | employer/portal slug in CrewLink |
+| `CREWLINK_API_TOKEN` | w/ CrewLink | — | `clk_...` read-only Platform API bearer token |
+| `CREWLINK_TIMEOUT_S` | no | `15` | HTTP timeout per CrewLink call |
 | `SMTP_SERVER`/`SMTP_PORT`/`SMTP_SENDER`/`SMTP_PASSWORD` | no | — | outbound mail |
 | `SKIP_WEBSOCKET_INIT` | no | off | `1` disables Socket.IO (worker/CLI use) |
 

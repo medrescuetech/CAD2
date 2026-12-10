@@ -8,7 +8,7 @@ import logging
 from flask import Blueprint, jsonify, request, current_app
 from flask_login import login_required, current_user
 
-from extensions import db, limiter
+from extensions import csrf, db, limiter
 from models import Permission, Incident
 from utils.csv_export import spreadsheet_safe
 from utils.decorators import permission_required
@@ -636,6 +636,122 @@ def pcr_reconcile():
     except Exception as exc:
         return jsonify({'success': False, 'message': str(exc)}), 502
     return jsonify({'success': True, **result})
+
+
+@core_api.route('/integrations/pcr/health', methods=['GET'])
+@login_required
+@permission_required(Permission.ADMIN)
+def pcr_health():
+    """Verify connectivity and API key against PCR GET /health."""
+    from core import pcr
+    try:
+        result = pcr.check_health()
+    except Exception as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 502
+    return jsonify({'success': result.get('ok', False), **result}), (
+        200 if result.get('ok') else 502)
+
+
+@core_api.route('/integrations/pcr/webhook', methods=['POST'])
+@csrf.exempt
+def pcr_webhook():
+    """Receive signed Phase 2 PCR -> CAD callbacks (spec section 10)."""
+    from core import pcr
+    body, status, extra_headers = pcr.handle_webhook(
+        request.get_data(cache=True), request.headers)
+    resp = jsonify(body)
+    for k, v in extra_headers.items():
+        resp.headers[k] = v
+    return resp, status
+
+
+# ---------------------------------------------------------------------------
+# CrewLink integration (read-only events, teams/units & roster sync)
+# ---------------------------------------------------------------------------
+
+@core_api.route('/integrations/crewlink/status', methods=['GET'])
+@login_required
+@permission_required(Permission.ADMIN)
+def crewlink_status():
+    from core import crewlink
+    return jsonify({'success': True, **crewlink.status_summary()})
+
+
+@core_api.route('/integrations/crewlink/health', methods=['GET'])
+@login_required
+@permission_required(Permission.ADMIN)
+def crewlink_health():
+    from core import crewlink
+    try:
+        result = crewlink.check_health()
+    except Exception as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 502
+    return jsonify({'success': result.get('ok', False), **result}), (
+        200 if result.get('ok') else 502)
+
+
+@core_api.route('/integrations/crewlink/events', methods=['GET'])
+@login_required
+@permission_required(Permission.ADMIN)
+def crewlink_list_events():
+    from core import crewlink
+    try:
+        events = crewlink.fetch_events(
+            status=request.args.get('status'),
+            from_date=request.args.get('from'),
+            to_date=request.args.get('to'),
+        )
+    except Exception as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 502
+    return jsonify({'success': True, 'events': events})
+
+
+@core_api.route('/integrations/crewlink/sync/events', methods=['POST'])
+@login_required
+@permission_required(Permission.ADMIN)
+def crewlink_sync_events():
+    from core import crewlink
+    data = request.get_json(silent=True) or {}
+    try:
+        result = crewlink.sync_events(
+            status=data.get('status'),
+            from_date=data.get('from'),
+            to_date=data.get('to'),
+        )
+    except Exception as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 502
+    return jsonify({'success': True, **result})
+
+
+@core_api.route('/integrations/crewlink/sync/event/<event_key>', methods=['POST'])
+@login_required
+@permission_required(Permission.ADMIN)
+def crewlink_sync_event_roster(event_key):
+    from core import crewlink
+    data = request.get_json(silent=True) or {}
+    create_units = data.get('create_units', True)
+    try:
+        result = crewlink.sync_event_roster(
+            event_key, create_units=bool(create_units))
+    except Exception as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 502
+    return jsonify({'success': True, **result})
+
+
+@core_api.route('/integrations/crewlink/roster', methods=['GET'])
+@login_required
+@permission_required(Permission.VIEW_UNITS)
+def crewlink_roster():
+    from core.models import CrewLinkRosterEntry
+    q = CrewLinkRosterEntry.query
+    ws_id = request.args.get('event_workspace_id', type=int)
+    unit_id = request.args.get('unit_id', type=int)
+    if ws_id:
+        q = q.filter_by(event_workspace_id=ws_id)
+    if unit_id:
+        q = q.filter_by(unit_id=unit_id)
+    rows = q.order_by(CrewLinkRosterEntry.team_name, CrewLinkRosterEntry.scope_rank.desc()).all()
+    return jsonify({'success': True, 'roster': [r.to_dict() for r in rows]})
 
 
 # ---------------------------------------------------------------------------

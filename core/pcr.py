@@ -1,10 +1,11 @@
-"""PCR integration sender (spec: PCR CAD integration API v0.1).
+"""PCR integration connector (spec: PCR CAD integration API v1.0).
 
-Pushes CAD jobs to https://pcr.akgmed.org/{client}/cad/v1 via the durable
-outbox: every domain change enqueues a PENDING OutboxEvent inside the same
+Pushes CAD jobs to https://pcr.epcr.com.au/{client}/cad/v1 via the durable
+outbox (Phase 1) and receives signed PCR -> CAD status callbacks (Phase 2).
+Every domain change enqueues a PENDING OutboxEvent inside the same
 transaction, and `deliver_pending()` sends them in order, per job, with the
 monotonic `seq`, Idempotency-Key and optional HMAC request signing the spec
-requires. Configuration is entirely environment-driven so the connector is
+requires. Configuration is entirely environment-driven so outbound delivery is
 inert until PCR_ENABLED=1.
 """
 import hashlib
@@ -23,7 +24,10 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import aliased
 
 from extensions import db
-from core.models import Intake, OutboxEvent, PcrJob, Response
+from core.models import (
+    Applications, Intake, OutboxEvent, PcrJob, PcrWebhookEvent, Response,
+)
+from core import chronology
 from models import Incident, Unit
 
 logger = logging.getLogger(__name__)
@@ -53,16 +57,27 @@ PRIORITY_LABELS = {4: 'Priority 1', 3: 'Priority 2', 2: 'Priority 3',
 RETRYABLE_HTTP = {408, 429, 500, 502, 503}
 BACKOFF_CAP_S = 300
 JOB_TIMEOUT_S = 15
+WEBHOOK_SKEW_S = 300
+WEBHOOK_EVENT_TYPES = {
+    'case.opened',
+    'case.destination',
+    'case.epcr_closed',
+    'case.closed',
+}
 
 
 def config():
+    signing_secret = os.environ.get('PCR_SIGNING_SECRET', '')
     return {
         'enabled': os.environ.get('PCR_ENABLED') == '1',
         'base_url': os.environ.get('PCR_BASE_URL',
-                                   'https://pcr.akgmed.org').rstrip('/'),
+                                   'https://pcr.epcr.com.au').rstrip('/'),
         'client': os.environ.get('PCR_CLIENT', ''),
         'api_key': os.environ.get('PCR_API_KEY', ''),
+        'signing_secret': signing_secret,
+        'webhook_secret': os.environ.get('PCR_WEBHOOK_SECRET', signing_secret),
         'require_signing': os.environ.get('PCR_REQUIRE_SIGNING') == '1',
+        'use_query_fallback': os.environ.get('PCR_USE_QUERY_FALLBACK') == '1',
         'timeout': int(os.environ.get('PCR_TIMEOUT_S', str(JOB_TIMEOUT_S))),
         'poll_seconds': int(os.environ.get('PCR_POLL_S', '5')),
     }
@@ -70,6 +85,15 @@ def config():
 
 def _base(cfg):
     return f"{cfg['base_url']}/{cfg['client']}/cad/v1"
+
+
+def _url(cfg, path):
+    if cfg.get('use_query_fallback'):
+        if '?' in path:
+            route, qs = path.split('?', 1)
+            return f"{cfg['base_url']}/cad-api.php?c={cfg['client']}&r=/v1{route}&{qs}"
+        return f"{cfg['base_url']}/cad-api.php?c={cfg['client']}&r=/v1{path}"
+    return _base(cfg) + path
 
 
 def _iso(dt):
@@ -106,6 +130,7 @@ def _intake_for(incident, session=None):
 
 
 def _units_payload(incident, session):
+    from core import crewlink
     units = []
     for resp in session.query(Response).filter_by(incident_id=incident.id)\
             .filter(Response.status != Response.STATUS_CLEAR).all():
@@ -115,9 +140,13 @@ def _units_payload(incident, session):
                         f'unit-{resp.unit_id}',
             'vehicle': unit.name if unit else None,
         }
+        crew, synced_skill = crewlink.pcr_crew_for_unit(
+            resp.unit_id, incident.event_workspace_id, session=session)
         skill = getattr(unit, 'skill_set', None) if unit else None
-        if skill:
-            entry['skill_set'] = skill
+        if skill or synced_skill:
+            entry['skill_set'] = skill or synced_skill
+        if crew:
+            entry['crew'] = crew
         units.append({k: v for k, v in entry.items() if v is not None})
     return units[:10]
 
@@ -229,7 +258,7 @@ def enqueue_cancel(incident, reason, at, session=None):
 
 def _sign(cfg, raw_body):
     ts = str(int(time.time()))
-    secret = cfg['api_key'].split('_', 2)[-1]
+    secret = cfg.get('signing_secret') or cfg['api_key'].split('_', 2)[-1]
     sig = hmac.new(secret.encode(), f'{ts}.{raw_body}'.encode(),
                    hashlib.sha256).hexdigest()
     return {'X-PCR-Timestamp': ts, 'X-PCR-Signature': f'v1={sig}'}
@@ -247,7 +276,7 @@ def _request(cfg, method, path, body, idempotency_key=None):
         headers['Idempotency-Key'] = idempotency_key
     if cfg['require_signing']:
         headers.update(_sign(cfg, raw))
-    url = _base(cfg) + path
+    url = _url(cfg, path)
     return requests.request(method, url, data=raw or None, headers=headers,
                             timeout=cfg['timeout'])
 
@@ -322,6 +351,9 @@ def _deliver_one(cfg, event):
         _mark_failed(event, f'http {code}: {r.text[:200]}')
         return 'retry'
     _mark_failed(event, f'http {code}: {r.text[:200]}')
+    if job is not None:
+        job.status = 'FAILED'
+        job.last_error = event.last_error
     return 'dead'
 
 
@@ -400,45 +432,219 @@ def reconcile(session=None):
         return _reconcile(cfg, sess)
 
 
+def _reconcile_job(job, last_seq, sess, gaps):
+    if job is None or job.seq <= last_seq:
+        return False
+    events = (sess.query(OutboxEvent)
+              .filter(OutboxEvent.incident_id == job.incident_id,
+                      OutboxEvent.event_type.like(PCR_EVENT_PREFIX + '%'))
+              .order_by(OutboxEvent.id).all())
+    missing = []
+    for event in events:
+        seq = event.payload().get('seq')
+        if seq is not None and last_seq < seq <= job.seq:
+            missing.append((seq, event))
+    if (len(missing) != job.seq - last_seq or
+            any(seq != expected for expected, (seq, _) in
+                enumerate(missing, start=last_seq + 1))):
+        gaps.append({'cad_job_id': job.cad_job_id, 'remote_seq': last_seq,
+                     'local_seq': job.seq})
+        return False
+    replay = [event for _, event in missing
+              if event.status != OutboxEvent.STATUS_PENDING]
+    for event in replay:
+        event.status = OutboxEvent.STATUS_PENDING
+        event.published_at = None
+        event.retry_count = 0
+        event.next_attempt_at = None
+        event.last_error = None
+    if replay:
+        job.status = 'PENDING'
+        job.last_error = None
+        return True
+    return False
+
+
 def _reconcile(cfg, sess):
     since = _iso(datetime.now(timezone.utc) - timedelta(hours=26))
     r = _request(cfg, 'GET', f'/jobs?updated_since={since}&limit=500', None)
     r.raise_for_status()
     resent = 0
     gaps = []
+    visited_ids = set()
     for entry in r.json().get('jobs', []):
         job = sess.query(PcrJob).filter_by(
             cad_job_id=entry.get('cad_job_id')).first()
+        if job is None:
+            continue
+        visited_ids.add(job.id)
         last_seq = entry.get('last_seq') or 0
-        if job is None or job.seq <= last_seq:
-            continue
-        events = (sess.query(OutboxEvent)
-                  .filter(OutboxEvent.incident_id == job.incident_id,
-                          OutboxEvent.event_type.like(PCR_EVENT_PREFIX + '%'))
-                  .order_by(OutboxEvent.id).all())
-        missing = []
-        for event in events:
-            seq = event.payload().get('seq')
-            if seq is not None and last_seq < seq <= job.seq:
-                missing.append((seq, event))
-        if (len(missing) != job.seq - last_seq or
-                any(seq != expected for expected, (seq, _) in
-                    enumerate(missing, start=last_seq + 1))):
-            gaps.append({'cad_job_id': job.cad_job_id, 'remote_seq': last_seq,
-                         'local_seq': job.seq})
-            continue
-        replay = [event for _, event in missing
-                  if event.status != OutboxEvent.STATUS_PENDING]
-        for event in replay:
-            event.status = OutboxEvent.STATUS_PENDING
-            event.published_at = None
-            event.retry_count = 0
-            event.next_attempt_at = None
-            event.last_error = None
-        if replay:
-            job.status = 'PENDING'
+        if _reconcile_job(job, last_seq, sess, gaps):
             resent += 1
+
+    # Also recover local jobs PCR never received (e.g. first upload rejected
+    # with 401/403) or failed jobs outside PCR's recent-jobs window.
+    failed_incident_ids = {
+        row[0] for row in sess.query(OutboxEvent.incident_id).filter(
+            OutboxEvent.event_type.like(PCR_EVENT_PREFIX + '%'),
+            OutboxEvent.status == OutboxEvent.STATUS_FAILED,
+            OutboxEvent.incident_id.isnot(None),
+        ).distinct().all()
+    }
+    if failed_incident_ids:
+        stranded_jobs = (sess.query(PcrJob)
+                         .filter(PcrJob.incident_id.in_(failed_incident_ids))
+                         .all())
+        for job in stranded_jobs:
+            if job.id in visited_ids:
+                continue
+            if _reconcile_job(job, job.delivered_seq or 0, sess, gaps):
+                resent += 1
     return {'resent': resent, 'gaps': gaps}
+
+
+def check_health():
+    """Call PCR GET /health using current configuration."""
+    cfg = config()
+    if not cfg['client'] or not cfg['api_key']:
+        return {'ok': False, 'error': 'PCR_CLIENT and PCR_API_KEY must be set'}
+    r = _request(cfg, 'GET', '/health', None)
+    try:
+        body = r.json() if r.content else {}
+    except ValueError:
+        body = {'raw': r.text[:200]}
+    return {'ok': r.status_code == 200 and bool(body.get('ok')),
+            'status_code': r.status_code, 'response': body}
+
+
+# ------------------------------------------------------ Phase 2: PCR -> CAD
+
+def verify_webhook_signature(raw_body, timestamp_header, signature_header,
+                             secret=None, now=None):
+    """Verify X-PCR-Timestamp and X-PCR-Signature (spec sections 3 & 10)."""
+    key = secret if secret is not None else config()['webhook_secret']
+    if not key:
+        return False, 'webhook_not_configured', 503
+    if not timestamp_header or not signature_header:
+        return False, 'missing_signature', 401
+    try:
+        ts = int(str(timestamp_header).strip())
+    except ValueError:
+        return False, 'invalid_timestamp', 401
+    current = int(time.time()) if now is None else int(now)
+    if abs(current - ts) > WEBHOOK_SKEW_S:
+        return False, 'stale_timestamp', 401
+    sig = str(signature_header).strip()
+    if not sig.startswith('v1='):
+        return False, 'invalid_signature', 401
+    body_bytes = raw_body if isinstance(raw_body, bytes) else raw_body.encode('utf-8')
+    expected = 'v1=' + hmac.new(
+        key.encode('utf-8'),
+        f'{ts}.'.encode('utf-8') + body_bytes,
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected, sig):
+        return False, 'invalid_signature', 401
+    return True, None, 200
+
+
+def _webhook_summary(event_type, data):
+    case_id = data.get('case_id') or ''
+    prefix = f'PCR {case_id}: ' if case_id else 'PCR: '
+    if event_type == 'case.opened':
+        return f'{prefix}clinician opened case'
+    if event_type == 'case.destination':
+        dest = data.get('destination') or 'unspecified'
+        ats = data.get('ats_category')
+        return f'{prefix}destination recorded ({dest}' + (f', ATS {ats})' if ats else ')')
+    if event_type == 'case.epcr_closed':
+        return f'{prefix}ePCR closed'
+    if event_type == 'case.closed':
+        return f'{prefix}case closed'
+    return f'{prefix}{event_type}'
+
+
+def handle_webhook(raw_body, headers, session=None):
+    """Validate and process one signed Phase 2 PCR -> CAD event.
+
+    Returns (payload_dict, status_code, extra_headers).
+    """
+    ok, err, code = verify_webhook_signature(
+        raw_body,
+        headers.get('X-PCR-Timestamp'),
+        headers.get('X-PCR-Signature'),
+    )
+    if not ok:
+        return {'ok': False, 'error': err}, code, {}
+
+    try:
+        body_text = raw_body.decode('utf-8') if isinstance(raw_body, bytes) else raw_body
+        payload = json.loads(body_text or '{}')
+    except (UnicodeDecodeError, ValueError):
+        return {'ok': False, 'error': 'bad_request'}, 400, {}
+    if not isinstance(payload, dict):
+        return {'ok': False, 'error': 'bad_request'}, 400, {}
+
+    event_id = (headers.get('Idempotency-Key') or payload.get('event_id') or '').strip()
+    event_type = (payload.get('type') or '').strip()
+    cad_job_id = (payload.get('cad_job_id') or '').strip()
+    data = payload.get('data') if isinstance(payload.get('data'), dict) else {}
+    if not event_id or not event_type or not cad_job_id:
+        return {'ok': False, 'error': 'missing_required_fields'}, 422, {}
+    if event_type not in WEBHOOK_EVENT_TYPES:
+        return {'ok': False, 'error': 'unsupported_event_type'}, 422, {}
+
+    sess = session or db.session
+    existing = sess.query(PcrWebhookEvent).filter_by(event_id=event_id).first()
+    if existing is not None:
+        return {
+            'ok': True,
+            'duplicate': True,
+            'event_id': event_id,
+            'incident_id': existing.incident_id,
+        }, 200, {'Idempotent-Replay': 'true'}
+
+    job = sess.query(PcrJob).filter_by(cad_job_id=cad_job_id).first()
+    incident = (sess.get(Incident, job.incident_id) if job is not None
+                else sess.query(Incident).filter_by(incident_uuid=cad_job_id).first())
+    if incident is None:
+        return {'ok': False, 'error': 'job_not_found'}, 404, {}
+
+    case_id = data.get('case_id')
+    if job is not None and case_id and not job.pcr_case_id:
+        job.pcr_case_id = case_id
+
+    record = PcrWebhookEvent(
+        event_id=event_id,
+        event_type=event_type,
+        cad_job_id=cad_job_id,
+        incident_id=incident.id,
+        pcr_case_id=case_id,
+        occurred_at=payload.get('at'),
+        payload_json=json.dumps(data, default=str),
+    )
+    sess.add(record)
+
+    chronology.record(
+        action_type='pcr_' + event_type.replace('.', '_'),
+        incident_id=incident.id,
+        entity_type='pcr_case',
+        entity_id=case_id or cad_job_id,
+        summary=_webhook_summary(event_type, data),
+        payload={'event_id': event_id, 'type': event_type,
+                 'at': payload.get('at'), 'data': data},
+        actor_is_system=True,
+        source_application=Applications.SYSTEM,
+        correlation_id=incident.incident_uuid,
+        session=sess,
+    )
+    sess.commit()
+    return {
+        'ok': True,
+        'received': True,
+        'event_id': event_id,
+        'incident_id': incident.id,
+    }, 200, {}
 
 
 # -------------------------------------------------------------------- worker

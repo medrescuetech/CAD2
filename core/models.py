@@ -901,7 +901,7 @@ class NumberSequence(db.Model):
 
 
 class PcrJob(db.Model):
-    """Delivery state of one CAD job pushed to PCR (spec: pcr akmed cad/v1)."""
+    """Delivery state of one CAD job pushed to PCR (spec: PCR CAD integration API v1.0)."""
     __tablename__ = 'pcr_job'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -932,4 +932,89 @@ class PcrJob(db.Model):
             'last_error': self.last_error,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class PcrWebhookEvent(db.Model):
+    """Idempotency and audit log for inbound PCR Phase 2 webhook events."""
+    __tablename__ = 'pcr_webhook_event'
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(db.String(128), unique=True, nullable=False, index=True)
+    event_type = db.Column(db.String(64), nullable=False)
+    cad_job_id = db.Column(db.String(64), nullable=False, index=True)
+    incident_id = db.Column(db.Integer, db.ForeignKey('incidents.id'), index=True)
+    pcr_case_id = db.Column(db.String(64))
+    occurred_at = db.Column(db.String(64))
+    payload_json = db.Column(db.Text)
+    received_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    incident = db.relationship('Incident', foreign_keys=[incident_id])
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'event_id': self.event_id,
+            'event_type': self.event_type,
+            'cad_job_id': self.cad_job_id,
+            'incident_id': self.incident_id,
+            'pcr_case_id': self.pcr_case_id,
+            'occurred_at': self.occurred_at,
+            'payload': json.loads(self.payload_json) if self.payload_json else {},
+            'received_at': self.received_at.isoformat() if self.received_at else None,
+        }
+
+
+class CrewLinkRosterEntry(db.Model):
+    """Synced rostered crew assignment pulled from CrewLink API."""
+    __tablename__ = 'crewlink_roster_entry'
+
+    id = db.Column(db.Integer, primary_key=True)
+    external_assignment_id = db.Column(db.Integer, unique=True, nullable=False, index=True)
+    external_event_id = db.Column(db.Integer, nullable=False, index=True)
+    event_ref = db.Column(db.String(64), index=True)
+    event_workspace_id = db.Column(db.Integer, db.ForeignKey('event_workspace.id'), index=True)
+    team_name = db.Column(db.String(128))
+    unit_id = db.Column(db.Integer, db.ForeignKey('unit.id'), index=True)
+    position_type = db.Column(db.String(128))
+    status = db.Column(db.String(32))
+    starts_at = db.Column(db.String(64))
+    ends_at = db.Column(db.String(64))
+    person_external_id = db.Column(db.Integer)
+    person_name = db.Column(db.String(200), nullable=False)
+    person_email = db.Column(db.String(200))
+    member_no = db.Column(db.String(64))
+    phone = db.Column(db.String(64))
+    scope_name = db.Column(db.String(128))
+    scope_rank = db.Column(db.Integer, default=0)
+    qualifications_json = db.Column(db.Text)
+    endorsements_json = db.Column(db.Text)
+    synced_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    workspace = db.relationship('EventWorkspace', foreign_keys=[event_workspace_id])
+    unit = db.relationship('Unit', foreign_keys=[unit_id])
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'external_assignment_id': self.external_assignment_id,
+            'external_event_id': self.external_event_id,
+            'event_ref': self.event_ref,
+            'event_workspace_id': self.event_workspace_id,
+            'team_name': self.team_name,
+            'unit_id': self.unit_id,
+            'position_type': self.position_type,
+            'status': self.status,
+            'starts_at': self.starts_at,
+            'ends_at': self.ends_at,
+            'person_external_id': self.person_external_id,
+            'person_name': self.person_name,
+            'person_email': self.person_email,
+            'member_no': self.member_no,
+            'phone': self.phone,
+            'scope_name': self.scope_name,
+            'scope_rank': self.scope_rank,
+            'qualifications': json.loads(self.qualifications_json) if self.qualifications_json else [],
+            'endorsements': json.loads(self.endorsements_json) if self.endorsements_json else [],
+            'synced_at': self.synced_at.isoformat() if self.synced_at else None,
         }

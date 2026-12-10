@@ -336,6 +336,7 @@ def _is_public_api_route(path):
         r'^/api/auth/',
         r'^/api/public/',
         r'^/api/docs/',
+        r'^/api/core/integrations/pcr/webhook$',
     ]
     
     return any(re.match(pattern, path) for pattern in public_patterns)
