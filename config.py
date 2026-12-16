@@ -133,6 +133,7 @@ class ProductionConfig(Config):
         'pool_size': 10,
         'max_overflow': 20,
         'pool_timeout': 30,  # 30 seconds
+        'pool_pre_ping': True,
         'poolclass': QueuePool
     }
     

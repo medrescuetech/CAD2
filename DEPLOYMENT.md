@@ -53,6 +53,39 @@ create indexes.
 | `SMTP_SERVER`/`SMTP_PORT`/`SMTP_SENDER`/`SMTP_PASSWORD` | no | — | outbound mail |
 | `SKIP_WEBSOCKET_INIT` | no | off | `1` disables Socket.IO (worker/CLI use) |
 
+## Shared cPanel (Setup Python App / Phusion Passenger)
+
+CAD2 ships with `passenger_wsgi.py` and a lean `requirements-cpanel.txt` (pure-Python/wheel-only dependencies, no WeasyPrint/matplotlib/pandas native builds) so it runs on shared cPanel without external APIs or WebSockets.
+
+1. **Create a subdomain** (recommended, e.g. `cad.yourdomain.org`) in cPanel → **Domains**, and enable AutoSSL (HTTPS).
+2. **Create the Python app** in cPanel → **Software** → **Setup Python App** → **Create Application**:
+   - **Python version:** `3.10` or `3.11` (whichever is available)
+   - **Application root:** `cad2` (creates `/home/<user>/cad2`)
+   - **Application URL:** `cad.yourdomain.org` (leave URI blank)
+   - **Application startup file:** `passenger_wsgi.py`
+   - **Application Entry point:** `application`
+   - Click **Create**, then copy the **"Enter to the virtual environment"** command shown at the top of the page.
+3. **Clone the repo and install dependencies** in cPanel → **Advanced** → **Terminal**:
+   ```bash
+   cd ~/cad2
+   rm -f passenger_wsgi.py
+   git clone https://github.com/medrescuetech/CAD2.git .
+   # Paste the "source /home/<user>/virtualenv/cad2/3.x/bin/activate" command from step 2, then:
+   pip install --upgrade pip
+   pip install -r requirements-cpanel.txt
+   ```
+   *(If the repo is private, upload a ZIP of `main` via File Manager or use a read-only GitHub PAT in the clone URL.)*
+4. **Configure environment variables** — either in cPanel → **Setup Python App** → **Environment variables** or by creating `~/cad2/.env` (`chmod 600 .env`, see `.env.cpanel.example`):
+   - `SECRET_KEY`: generate via `python -c "import secrets; print(secrets.token_hex(32))"`
+   - `FLASK_ENV`: `production`
+   - `SKIP_WEBSOCKET_INIT`: `1` (defaulted automatically by `passenger_wsgi.py`)
+   - `BASE_URL`: `https://cad.yourdomain.org`
+   - `DATABASE_URL` *(optional)*: omit to use SQLite at `~/cad2/instance/app.db`, or set `mysql+pymysql://<db_user>:<db_pass>@localhost/<db_name>` using a database created in cPanel → **MySQL Databases**.
+5. **Restart the app** in cPanel → **Setup Python App** → **Restart**, then open `https://cad.yourdomain.org/auth/login`.
+   - First boot creates the database, seeds the default `admin` account, 3 starter triage packs (Medical/Fire/Police), and all 483 MPDS v5 case types.
+   - Change the default `admin` password immediately after first login.
+   - To upgrade later: back up `instance/app.db` (or dump MySQL), run `git pull` + `pip install -r requirements-cpanel.txt` in Terminal, and click **Restart** in Setup Python App.
+
 ## systemd unit
 
 ```ini

@@ -62,7 +62,10 @@ from blueprints.audit import bp as audit_bp
 from blueprints.user_management import bp as user_management_bp
 from blueprints.session_management import bp as session_management_bp
 from blueprints.ip_access import bp as ip_access_bp
-from blueprints.reporting import bp as reporting_bp
+try:
+    from blueprints.reporting import bp as reporting_bp
+except ImportError:
+    reporting_bp = None
 from blueprints.locations import bp as locations_bp
 from blueprints.incidents import bp as incidents_bp
 from blueprints.daily_log_api import daily_log_api
@@ -311,9 +314,19 @@ def initialize_extensions(app):
     # automatically (scheme+host of the request itself). Passing the configured
     # CORS_ORIGINS list here would REPLACE that default and break websockets on
     # any host/port not listed there.
+    async_mode = os.environ.get('SOCKETIO_ASYNC_MODE') or app.config.get('SOCKETIO_ASYNC_MODE')
+    if not async_mode:
+        if os.environ.get('SKIP_WEBSOCKET_INIT'):
+            async_mode = 'threading'
+        else:
+            try:
+                import eventlet  # noqa: F401
+                async_mode = 'eventlet'
+            except ImportError:
+                async_mode = 'threading'
     socketio.init_app(
         app,
-        async_mode=app.config.get('SOCKETIO_ASYNC_MODE', 'eventlet'),
+        async_mode=async_mode,
         cors_allowed_origins=None,
         message_queue=app.config.get('CELERY_BROKER_URL') if app.config.get('USE_CELERY', False) else None,
         logger=app.logger.getChild('socketio'),
@@ -378,7 +391,34 @@ def register_blueprints(app):
     app.register_blueprint(daily_log_api, url_prefix='/api/daily-log')
     # ampds_api defines absolute '/api/ampds/...' routes; do not add a prefix
     app.register_blueprint(ampds_api)
-    app.register_blueprint(reporting_bp, url_prefix='/api/reports')
+    if reporting_bp is not None:
+        app.register_blueprint(reporting_bp, url_prefix='/api/reports')
+    else:
+        from flask import Blueprint as _BP
+        _fallback_reporting = _BP('reporting', __name__)
+
+        @_fallback_reporting.route('/reports')
+        @_fallback_reporting.route('/visualizations')
+        def reports():
+            return redirect('/cad-reports')
+
+        @_fallback_reporting.route('/visualizations-stub', endpoint='visualizations')
+        def _visualizations():
+            return redirect('/cad-reports')
+
+        @_fallback_reporting.route('/incidents.csv', endpoint='export_incidents_csv')
+        def _export_incidents_csv():
+            return redirect('/api/core/incidents.csv')
+
+        @_fallback_reporting.route('/daily-logs.csv', endpoint='export_daily_logs_csv')
+        def _export_daily_logs_csv():
+            return redirect('/cad-reports')
+
+        @_fallback_reporting.route('/incidents/<int:incident_id>/pdf', endpoint='generate_incident_pdf')
+        def _generate_incident_pdf(incident_id):
+            return redirect('/cad-reports')
+
+        app.register_blueprint(_fallback_reporting, url_prefix='/api/reports')
     # locations blueprint defines absolute '/locations/...'; do not add extra prefix
     app.register_blueprint(locations_bp)
     # incidents blueprint defines '/incidents/...' API routes; mount under /api
