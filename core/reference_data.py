@@ -141,4 +141,6 @@ def insert_defaults(session=None):
             entry.label = label
             entry.rank_order = rank
             entry.active = True
+    from core.triage import ensure_default_packs
+    ensure_default_packs(session=sess)
     sess.commit()

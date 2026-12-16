@@ -32,6 +32,12 @@ class ChronologyAction:
     INTAKE_LINKED = 'intake_linked'
     INTAKE_CLOSED = 'intake_closed'
 
+    # Structured Call Taker triage / questioning
+    TRIAGE_UPDATED = 'triage_updated'
+    TRIAGE_EARLY_SEND = 'triage_early_send'
+    TRIAGE_PDI_GIVEN = 'triage_pdi_given'
+    TRIAGE_PACK_ACTIVATED = 'triage_pack_activated'
+
     # Incident lifecycle
     INCIDENT_CREATED = 'incident_created'
     INCIDENT_VIEWED = 'incident_viewed'

@@ -542,6 +542,9 @@ def route_intake(intake_id, target, actor, session=None):
     intake.routed_at = datetime.utcnow()
     intake.incident_id = incident.id
 
+    from core.triage import attach_triage_to_incident
+    attach_triage_to_incident(intake, incident, actor=actor, session=sess)
+
     _chron(CA.INTAKE_ROUTED, incident_id=incident.id, intake_id=intake.id,
            entity_type='intake', entity_id=intake.id, actor=actor, session=sess,
            source_application=Applications.CALL_TAKER,

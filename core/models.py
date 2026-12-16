@@ -1018,3 +1018,115 @@ class CrewLinkRosterEntry(db.Model):
             'endorsements': json.loads(self.endorsements_json) if self.endorsements_json else [],
             'synced_at': self.synced_at.isoformat() if self.synced_at else None,
         }
+
+
+class TriageProtocolPack(db.Model):
+    """Versioned, discipline-scoped Call Taker questioning protocol pack."""
+    __tablename__ = 'triage_protocol_pack'
+
+    DISCIPLINE_MEDICAL = 'medical'
+    DISCIPLINE_FIRE = 'fire'
+    DISCIPLINE_POLICE = 'police'
+    DISCIPLINES = (DISCIPLINE_MEDICAL, DISCIPLINE_FIRE, DISCIPLINE_POLICE)
+
+    STATUS_STAGED = 'STAGED'
+    STATUS_ACTIVE = 'ACTIVE'
+    STATUS_RETIRED = 'RETIRED'
+
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(64), nullable=False, index=True)
+    discipline = db.Column(db.String(32), nullable=False, index=True)
+    name = db.Column(db.String(200), nullable=False)
+    version = db.Column(db.Integer, nullable=False, default=1)
+    status = db.Column(db.String(16), nullable=False, default=STATUS_STAGED, index=True)
+    definition_json = db.Column(db.Text, nullable=False)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    activated_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    created_by = db.relationship('User', foreign_keys=[created_by_id])
+
+    __table_args__ = (
+        db.UniqueConstraint('code', 'version', name='uq_triage_pack_code_version'),
+    )
+
+    def definition(self):
+        return json.loads(self.definition_json) if self.definition_json else {}
+
+    def to_dict(self, include_definition=True):
+        data = {
+            'id': self.id,
+            'code': self.code,
+            'discipline': self.discipline,
+            'name': self.name,
+            'version': self.version,
+            'status': self.status,
+            'activated_at': self.activated_at.isoformat() if self.activated_at else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+        if include_definition:
+            data['definition'] = self.definition()
+        return data
+
+
+class IntakeTriageSession(db.Model):
+    """Structured Call Taker questioning session linked to an Intake (and routed Incident)."""
+    __tablename__ = 'intake_triage_session'
+
+    STATUS_IN_PROGRESS = 'IN_PROGRESS'
+    STATUS_COMPLETED = 'COMPLETED'
+
+    id = db.Column(db.Integer, primary_key=True)
+    intake_id = db.Column(db.Integer, db.ForeignKey('intake.id'),
+                          unique=True, nullable=False, index=True)
+    incident_id = db.Column(db.Integer, db.ForeignKey('incidents.id'), index=True)
+    pack_id = db.Column(db.Integer, db.ForeignKey('triage_protocol_pack.id'),
+                        nullable=False, index=True)
+    discipline = db.Column(db.String(32), nullable=False, index=True)
+    complaint_code = db.Column(db.String(64), index=True)
+    complaint_title = db.Column(db.String(200))
+    case_entry_json = db.Column(db.Text, default='{}')
+    answers_json = db.Column(db.Text, default='{}')
+    pdi_ack_json = db.Column(db.Text, default='[]')
+    early_send_triggered = db.Column(db.Boolean, default=False, nullable=False)
+    early_send_reasons_json = db.Column(db.Text, default='[]')
+    suggested_priority = db.Column(db.String(16))
+    determinant_code = db.Column(db.String(64))
+    determinant_label = db.Column(db.String(200))
+    hazards_json = db.Column(db.Text, default='[]')
+    multi_agency_json = db.Column(db.Text, default='[]')
+    status = db.Column(db.String(20), default=STATUS_IN_PROGRESS, nullable=False)
+    row_version = db.Column(db.Integer, default=1, nullable=False)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    intake = db.relationship('Intake', backref=db.backref('triage_session', uselist=False))
+    incident = db.relationship('Incident', backref=db.backref('triage_sessions', lazy='dynamic'))
+    pack = db.relationship('TriageProtocolPack')
+    created_by = db.relationship('User', foreign_keys=[created_by_id])
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'intake_id': self.intake_id,
+            'incident_id': self.incident_id,
+            'pack_id': self.pack_id,
+            'discipline': self.discipline,
+            'complaint_code': self.complaint_code,
+            'complaint_title': self.complaint_title,
+            'case_entry': json.loads(self.case_entry_json) if self.case_entry_json else {},
+            'answers': json.loads(self.answers_json) if self.answers_json else {},
+            'pdi_acknowledged': json.loads(self.pdi_ack_json) if self.pdi_ack_json else [],
+            'early_send_triggered': bool(self.early_send_triggered),
+            'early_send_reasons': json.loads(self.early_send_reasons_json) if self.early_send_reasons_json else [],
+            'suggested_priority': self.suggested_priority,
+            'determinant_code': self.determinant_code,
+            'determinant_label': self.determinant_label,
+            'hazards': json.loads(self.hazards_json) if self.hazards_json else [],
+            'multi_agency': json.loads(self.multi_agency_json) if self.multi_agency_json else [],
+            'status': self.status,
+            'row_version': self.row_version,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
