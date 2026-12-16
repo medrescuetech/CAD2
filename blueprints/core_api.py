@@ -846,16 +846,8 @@ def crewlink_roster():
 # Queues, search and export (Phase 1 main-MVP surface)
 # ---------------------------------------------------------------------------
 
-@core_api.route('/incidents', methods=['GET'])
-@login_required
-@permission_required(Permission.VIEW_INCIDENTS)
-@limiter.limit(console_rate_limit, key_func=get_operator_limiter_key)
-def list_incidents():
-    """Incident queue with filters.
-
-    Query params: lifecycle_status, owning_application, event_workspace_id,
-    priority, open (1 => not closed/cancelled), limit (default 50, max 200).
-    """
+def _filtered_incidents_query(require_q=False):
+    """Build the shared incident filter query for list, search, and CSV export."""
     query = Incident.query
     if request.args.get('open') == '1':
         query = query.filter(Incident.lifecycle_status.notin_(
@@ -867,6 +859,31 @@ def list_incidents():
         value = request.args.get(arg)
         if value:
             query = query.filter(col == value)
+    q = (request.args.get('q') or '').strip()
+    if q:
+        if len(q) >= 2:
+            like = f'%{q}%'
+            query = query.filter(
+                db.or_(Incident.incident_number.like(like),
+                       Incident.location.like(like),
+                       Incident.caller.like(like),
+                       Incident.description.like(like)))
+    elif require_q:
+        return None
+    return query
+
+
+@core_api.route('/incidents', methods=['GET'])
+@login_required
+@permission_required(Permission.VIEW_INCIDENTS)
+@limiter.limit(console_rate_limit, key_func=get_operator_limiter_key)
+def list_incidents():
+    """Incident queue with filters.
+
+    Query params: lifecycle_status, owning_application, event_workspace_id,
+    priority, open (1 => not closed/cancelled), q (free-text), limit (default 50, max 200).
+    """
+    query = _filtered_incidents_query()
     limit = min(int(request.args.get('limit', 50)), 200)
     incidents = query.order_by(Incident.created_at.desc()).limit(limit).all()
     return jsonify({'success': True,
@@ -878,18 +895,14 @@ def list_incidents():
 @login_required
 @permission_required(Permission.VIEW_INCIDENTS)
 def search_incidents():
-    """Free-text search over number, location, caller, description."""
+    """Free-text search over number, location, caller, description (with optional filters)."""
     q = (request.args.get('q') or '').strip()
     if len(q) < 2:
         return jsonify({'success': False,
                         'message': 'q must be at least 2 characters'}), 400
-    like = f'%{q}%'
-    incidents = (Incident.query.filter(
-        db.or_(Incident.incident_number.like(like),
-               Incident.location.like(like),
-               Incident.caller.like(like),
-               Incident.description.like(like)))
-        .order_by(Incident.created_at.desc()).limit(50).all())
+    query = _filtered_incidents_query(require_q=True)
+    limit = min(int(request.args.get('limit', 50)), 200)
+    incidents = query.order_by(Incident.created_at.desc()).limit(limit).all()
     return jsonify({'success': True,
                     'incidents': [_row_dict(i) for i in incidents]})
 
@@ -965,17 +978,7 @@ def _csv_response(filename, header, rows):
 @permission_required(Permission.VIEW_INCIDENTS)
 def export_incidents_csv():
     """CSV export of the incident list; same filters as GET /incidents."""
-    query = Incident.query
-    if request.args.get('open') == '1':
-        query = query.filter(Incident.lifecycle_status.notin_(
-            ('CLOSED', 'CANCELLED', 'DUPLICATE_CANCELLED')))
-    for arg, col in (('lifecycle_status', Incident.lifecycle_status),
-                     ('owning_application', Incident.owning_application),
-                     ('event_workspace_id', Incident.event_workspace_id),
-                     ('priority', Incident.priority)):
-        value = request.args.get(arg)
-        if value:
-            query = query.filter(col == value)
+    query = _filtered_incidents_query()
     limit = min(int(request.args.get('limit', 1000)), 5000)
     incidents = query.order_by(Incident.created_at.desc()).limit(limit).all()
     return _csv_response(

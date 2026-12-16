@@ -1,83 +1,270 @@
 {% extends "base.html" %}
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/cad.css') }}">
+<style>
+  .triage-tabs .btn { font-weight: 600; }
+  .triage-choice-group { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .triage-choice-btn {
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: transparent;
+    color: inherit;
+    border-radius: 0.35rem;
+    padding: 0.25rem 0.55rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  .triage-choice-btn.active {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #fff;
+    font-weight: 600;
+  }
+  .triage-choice-btn.active-danger {
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #fff;
+    font-weight: 600;
+  }
+  .triage-complaint-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 0.4rem;
+  }
+  .triage-complaint-btn {
+    text-align: left;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: transparent;
+    color: inherit;
+    border-radius: 0.35rem;
+    padding: 0.4rem 0.55rem;
+    font-size: 0.8rem;
+    line-height: 1.25;
+  }
+  .triage-complaint-btn.active {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.16);
+    font-weight: 600;
+  }
+  .triage-early-send {
+    border: 1px solid #ef4444;
+    background: rgba(239, 68, 68, 0.14);
+    border-radius: 0.4rem;
+    padding: 0.6rem 0.75rem;
+  }
+  .triage-pdi-item {
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 0.35rem;
+    padding: 0.4rem 0.55rem;
+    margin-bottom: 0.35rem;
+    display: flex;
+    gap: 0.5rem;
+    align-items: flex-start;
+  }
+  .triage-pdi-item.critical {
+    border-left: 3px solid #ef4444;
+  }
+  .triage-step-label {
+    font-size: 0.72rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    opacity: 0.75;
+    font-weight: 700;
+    margin-bottom: 0.35rem;
+  }
+  #intakeTable td, #intakeTable th {
+    vertical-align: middle;
+    font-size: 0.82rem;
+  }
+  #intakeTable .intake-actions {
+    white-space: nowrap;
+  }
+  .case-type-wrap { position: relative; }
+  .case-type-menu {
+    position: absolute;
+    z-index: 1050;
+    left: 0;
+    right: 0;
+    top: 100%;
+    max-height: 240px;
+    overflow-y: auto;
+    background: var(--bs-body-bg, #1e293b);
+    border: 1px solid rgba(148, 163, 184, 0.4);
+    border-radius: 0.35rem;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.28);
+    display: none;
+  }
+  .case-type-item {
+    padding: 0.35rem 0.55rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .case-type-item:hover {
+    background: rgba(56, 189, 248, 0.16);
+  }
+</style>
 {% endblock %}
 {% block content %}
 <div class="cad-console container-fluid py-3">
-  <div class="row">
-    <div class="col-md-5">
+  <div class="row g-3">
+    <div class="col-lg-6">
       <div class="card">
-        <div class="card-header"><h5 class="mb-0">New intake</h5></div>
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div>
+            <h5 class="mb-0" id="formTitle">New intake</h5>
+            <small class="text-muted" id="activeCallBadge"></small>
+          </div>
+          <div class="btn-group btn-group-sm triage-tabs" role="group" aria-label="Discipline">
+            <button type="button" class="btn btn-outline-primary active" data-discipline="medical">Medical</button>
+            <button type="button" class="btn btn-outline-danger" data-discipline="fire">Fire</button>
+            <button type="button" class="btn btn-outline-info" data-discipline="police">Police / Security</button>
+            <button type="button" class="btn btn-outline-secondary" data-discipline="none">Free-text</button>
+          </div>
+        </div>
         <div class="card-body">
           <form id="intakeForm">
             <div class="row g-2">
-              <div class="col-6">
-                <label class="form-label">Source</label>
+              <div class="col-12">
+                <label class="form-label mb-1">Location</label>
+                <input class="form-control form-control-sm" name="location_text"
+                       placeholder="Address, venue, landmark…">
+              </div>
+              <div class="col-sm-4">
+                <label class="form-label mb-1">Callback #</label>
+                <input class="form-control form-control-sm" name="callback_number">
+              </div>
+              <div class="col-sm-4">
+                <label class="form-label mb-1">Caller name</label>
+                <input class="form-control form-control-sm" name="caller_name">
+              </div>
+              <div class="col-sm-2">
+                <label class="form-label mb-1">Source</label>
                 <select class="form-select form-select-sm" name="source">
                   <option>telephone</option><option>radio</option>
                   <option>walkup</option><option>event_post</option>
                   <option>external_agency</option><option>other</option>
                 </select>
               </div>
-              <div class="col-6">
-                <label class="form-label">Priority</label>
-                <select class="form-select form-select-sm" name="priority_code">
+              <div class="col-sm-2">
+                <label class="form-label mb-1">Priority</label>
+                <select class="form-select form-select-sm" name="priority_code" id="prioritySelect">
                   <option value="">—</option><option>P1</option><option>P2</option>
-                  <option>P3</option><option>NONURGENT</option>
+                  <option>P3</option><option>P4</option><option>NONURGENT</option>
                 </select>
               </div>
-              <div class="col-6">
-                <label class="form-label">Caller name</label>
-                <input class="form-control form-control-sm" name="caller_name">
-              </div>
-              <div class="col-6">
-                <label class="form-label">Callback #</label>
-                <input class="form-control form-control-sm" name="callback_number">
-              </div>
               <div class="col-12">
-                <label class="form-label">Location</label>
-                <input class="form-control form-control-sm" name="location_text"
-                       placeholder="Address, venue, landmark…">
+                <label class="form-label mb-1 d-flex justify-content-between align-items-center">
+                  <span>Case Type <small class="text-muted">(Free text or search MPDS code e.g. <code>1A1</code> / event type)</small></span>
+                  <span id="selectedMpdsBadge" class="badge bg-info text-dark" style="display:none;cursor:pointer" title="Click to clear MPDS code"></span>
+                </label>
+                <div class="case-type-wrap">
+                  <input type="hidden" name="ampds_code" id="ampdsCodeInput">
+                  <input class="form-control form-control-sm" id="caseTypeSearch" autocomplete="off"
+                         placeholder="Free text, or search by code (1A1, 2D4, 0D0) or event type (Abdominal, Snakebite)…">
+                  <div class="case-type-menu" id="caseTypeMenu"></div>
+                </div>
               </div>
-              <div class="col-6">
-                <label class="form-label">Latitude</label>
-                <input class="form-control form-control-sm" name="latitude">
+              <div class="col-sm-6">
+                <label class="form-label mb-1">Problem / what's happening</label>
+                <textarea class="form-control form-control-sm" name="problem_text" rows="2"></textarea>
               </div>
-              <div class="col-6">
-                <label class="form-label">Longitude</label>
-                <input class="form-control form-control-sm" name="longitude">
+              <div class="col-sm-6">
+                <label class="form-label mb-1">Operator summary / notes</label>
+                <textarea class="form-control form-control-sm" name="operator_summary" rows="2"></textarea>
               </div>
-              <div class="col-12">
-                <label class="form-label">Problem / what's happening</label>
-                <textarea class="form-control form-control-sm" name="problem_text"
-                          rows="2"></textarea>
+              <div class="col-sm-6">
+                <label class="form-label mb-1">Latitude</label>
+                <input class="form-control form-control-sm" name="latitude" placeholder="Optional">
               </div>
-              <div class="col-12">
-                <label class="form-label">Operator summary / notes</label>
-                <textarea class="form-control form-control-sm" name="operator_summary"
-                          rows="1"></textarea>
+              <div class="col-sm-6">
+                <label class="form-label mb-1">Longitude</label>
+                <input class="form-control form-control-sm" name="longitude" placeholder="Optional">
               </div>
             </div>
-            <button class="btn btn-primary btn-sm mt-2" type="submit">Create intake</button>
-            <span id="formMsg" class="ms-2 small"></span>
+
+            <!-- Guided Structured Questioning Panel -->
+            <div id="triagePanel" class="mt-3 pt-3 border-top">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <div>
+                  <span class="badge bg-secondary" id="determinantBadge">Case Entry</span>
+                  <span class="small text-muted ms-1" id="determinantLabel">Select answers to evaluate acuity</span>
+                </div>
+                <div id="triageFlags" class="d-flex flex-wrap gap-1"></div>
+              </div>
+
+              <div id="earlySendBanner" class="triage-early-send mb-3" style="display:none;">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                  <div>
+                    <strong class="text-danger">EARLY SEND RECOMMENDED</strong>
+                    <div class="small" id="earlySendReasons"></div>
+                  </div>
+                  <div class="d-flex align-items-center gap-1" id="earlySendControls">
+                    <select class="form-select form-select-sm" id="earlySendTarget" style="width:auto;"></select>
+                    <button type="button" class="btn btn-danger btn-sm" id="earlySendBtn">
+                      Early Send &amp; Keep Questioning
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mb-3">
+                <div class="triage-step-label">1. Case Entry</div>
+                <div id="caseEntryContainer" class="d-flex flex-column gap-2"></div>
+              </div>
+
+              <div class="mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <div class="triage-step-label mb-0">2. Chief Complaint</div>
+                  <input type="text" class="form-control form-control-sm" id="complaintFilter"
+                         placeholder="Filter complaints…" style="max-width: 190px;">
+                </div>
+                <div id="complaintContainer" class="triage-complaint-grid"></div>
+              </div>
+
+              <div class="mb-3" id="keyQuestionsSection" style="display:none;">
+                <div class="triage-step-label">3. Key Questions</div>
+                <div id="keyQuestionsContainer" class="d-flex flex-column gap-2"></div>
+              </div>
+
+              <div class="mb-2" id="pdiSection" style="display:none;">
+                <div class="triage-step-label">4. Post-Dispatch Instructions (PDIs) &amp; Exit</div>
+                <div id="pdiContainer"></div>
+                <div id="exitPromptsContainer" class="small text-muted mt-1"></div>
+              </div>
+            </div>
+
+            <div class="d-flex align-items-center flex-wrap gap-2 mt-3">
+              <button class="btn btn-primary btn-sm" type="submit" id="submitBtn">Create intake</button>
+              <button class="btn btn-outline-secondary btn-sm" type="button" id="resetCallBtn" style="display:none;">
+                Start new call
+              </button>
+              <span id="formMsg" class="small"></span>
+            </div>
           </form>
         </div>
       </div>
     </div>
-    <div class="col-md-7">
+
+    <div class="col-lg-6">
       <div class="card">
         <div class="card-header d-flex justify-content-between align-items-center">
           <h5 class="mb-0">Open intakes</h5>
           <button class="btn btn-outline-secondary btn-sm" onclick="loadIntakes()">Refresh</button>
         </div>
         <div class="card-body p-0">
-          <table class="table table-sm table-hover mb-0" id="intakeTable">
-            <thead><tr>
-              <th>#</th><th>Source</th><th>Pri</th><th>Caller</th><th>Location</th>
-              <th>Problem</th><th>Route to</th><th></th>
-            </tr></thead>
-            <tbody></tbody>
-          </table>
+          <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0" id="intakeTable">
+              <thead><tr>
+                <th>#</th><th>Pri</th><th>Caller</th><th>Location</th>
+                <th>Problem</th><th>Route to</th><th>Actions</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
           <div id="empty" class="p-3 text-muted small">No open intakes.</div>
         </div>
       </div>
@@ -92,12 +279,328 @@ const api = (path, opts={}) => fetch('/api/core' + path, {
   headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf,
             ...(opts.headers||{})},
   ...opts}).then(r => r.json());
+
 let events = [];
+let packsByDiscipline = {};
+let state = {
+  discipline: 'medical',
+  intakeId: null,
+  incidentId: null,
+  complaintCode: null,
+  caseEntry: {},
+  answers: {},
+  pdiAck: [],
+  evaluation: null,
+};
+
+function targetOptionsHtml() {
+  return ['<option value="MAIN">CAD Main</option>']
+    .concat(events.map(e => `<option value="${esc(e.id)}">Event: ${esc(e.code)}</option>`))
+    .join('');
+}
 
 async function loadEvents() {
   const r = await api('/events');
   events = (r.event_workspaces || r.events || []);
+  document.getElementById('earlySendTarget').innerHTML = targetOptionsHtml();
 }
+
+async function loadPacks() {
+  const r = await api('/triage/packs');
+  packsByDiscipline = {};
+  for (const p of (r.packs || [])) {
+    if (!packsByDiscipline[p.discipline]) packsByDiscipline[p.discipline] = p;
+  }
+  renderTriagePanel();
+}
+
+function activePack() {
+  return packsByDiscipline[state.discipline] || null;
+}
+
+function setDiscipline(disc) {
+  state.discipline = disc;
+  state.complaintCode = null;
+  state.caseEntry = {};
+  state.answers = {};
+  state.pdiAck = [];
+  state.evaluation = null;
+  document.querySelectorAll('.triage-tabs button').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.discipline === disc);
+  });
+  document.getElementById('triagePanel').style.display = disc === 'none' ? 'none' : '';
+  renderTriagePanel();
+  if (disc !== 'none') evaluateLive();
+}
+
+document.querySelectorAll('.triage-tabs button').forEach(btn => {
+  btn.addEventListener('click', () => setDiscipline(btn.dataset.discipline));
+});
+
+function renderQuestionControl(q, currentVal, onChange) {
+  const wrap = document.createElement('div');
+  const lbl = document.createElement('div');
+  lbl.className = 'small fw-semibold mb-1';
+  lbl.textContent = q.prompt;
+  wrap.appendChild(lbl);
+
+  if (q.type === 'choice' && Array.isArray(q.options)) {
+    const grp = document.createElement('div');
+    grp.className = 'triage-choice-group';
+    const dangerSet = new Set(q.early_send_on || []);
+    for (const opt of q.options) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      const isSelected = currentVal === opt.value;
+      b.className = 'triage-choice-btn' + (isSelected ? (dangerSet.has(opt.value) ? ' active-danger' : ' active') : '');
+      b.textContent = opt.label;
+      b.addEventListener('click', () => onChange(isSelected ? '' : opt.value));
+      grp.appendChild(b);
+    }
+    wrap.appendChild(grp);
+  } else {
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.className = 'form-control form-control-sm';
+    inp.placeholder = q.placeholder || '';
+    inp.value = currentVal || '';
+    inp.addEventListener('input', e => onChange(e.target.value));
+    wrap.appendChild(inp);
+  }
+  return wrap;
+}
+
+function renderTriagePanel() {
+  const pack = activePack();
+  if (!pack) return;
+  const def = pack.definition || {};
+
+  // 1. Case Entry
+  const ceEl = document.getElementById('caseEntryContainer');
+  ceEl.innerHTML = '';
+  for (const q of (def.case_entry || [])) {
+    ceEl.appendChild(renderQuestionControl(q, state.caseEntry[q.id], val => {
+      if (val) state.caseEntry[q.id] = val; else delete state.caseEntry[q.id];
+      renderTriagePanel();
+      evaluateLive();
+    }));
+  }
+
+  // 2. Chief Complaints
+  const filter = (document.getElementById('complaintFilter').value || '').trim().toLowerCase();
+  const ccEl = document.getElementById('complaintContainer');
+  ccEl.innerHTML = '';
+  for (const c of (def.complaints || [])) {
+    const hay = (c.title + ' ' + c.code + ' ' + (c.keywords || []).join(' ')).toLowerCase();
+    if (filter && !hay.includes(filter)) continue;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'triage-complaint-btn' + (state.complaintCode === c.code ? ' active' : '');
+    b.innerHTML = `<div>${esc(c.title)}</div><small class="text-muted">${esc(c.code)} · ${esc(c.default_priority || 'P3')}</small>`;
+    b.addEventListener('click', () => {
+      state.complaintCode = (state.complaintCode === c.code) ? null : c.code;
+      state.answers = {};
+      state.pdiAck = [];
+      renderTriagePanel();
+      evaluateLive();
+    });
+    ccEl.appendChild(b);
+  }
+
+  // 3. Key Questions & 4. PDIs
+  const selected = (def.complaints || []).find(c => c.code === state.complaintCode);
+  const kqSec = document.getElementById('keyQuestionsSection');
+  const kqEl = document.getElementById('keyQuestionsContainer');
+  const pdiSec = document.getElementById('pdiSection');
+  const pdiEl = document.getElementById('pdiContainer');
+  const exitEl = document.getElementById('exitPromptsContainer');
+
+  if (selected) {
+    kqSec.style.display = '';
+    kqEl.innerHTML = '';
+    for (const q of (selected.questions || [])) {
+      kqEl.appendChild(renderQuestionControl(q, state.answers[q.id], val => {
+        if (val) state.answers[q.id] = val; else delete state.answers[q.id];
+        renderTriagePanel();
+        evaluateLive();
+      }));
+    }
+
+    pdiSec.style.display = '';
+    pdiEl.innerHTML = '';
+    for (const p of (selected.pdis || [])) {
+      const row = document.createElement('label');
+      row.className = 'triage-pdi-item' + (p.critical ? ' critical' : '');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'form-check-input mt-1';
+      cb.checked = state.pdiAck.includes(p.id);
+      cb.addEventListener('change', async () => {
+        if (cb.checked) {
+          if (!state.pdiAck.includes(p.id)) state.pdiAck.push(p.id);
+        } else {
+          state.pdiAck = state.pdiAck.filter(x => x !== p.id);
+        }
+        if (state.intakeId) await persistTriage();
+      });
+      const txt = document.createElement('div');
+      txt.className = 'small';
+      txt.innerHTML = (p.critical ? '<span class="badge bg-danger me-1">CRITICAL</span>' : '') + esc(p.text);
+      row.appendChild(cb);
+      row.appendChild(txt);
+      pdiEl.appendChild(row);
+    }
+    const exits = selected.exit_prompts || [];
+    exitEl.innerHTML = exits.length ? ('<strong>Case exit:</strong> ' + exits.map(esc).join(' ')) : '';
+  } else {
+    kqSec.style.display = 'none';
+    pdiSec.style.display = 'none';
+  }
+}
+
+document.getElementById('complaintFilter').addEventListener('input', renderTriagePanel);
+
+async function evaluateLive() {
+  const pack = activePack();
+  if (!pack) return;
+  const r = await api('/triage/evaluate', {
+    method: 'POST',
+    body: JSON.stringify({
+      pack_id: pack.id,
+      complaint_code: state.complaintCode,
+      case_entry: state.caseEntry,
+      answers: state.answers,
+    }),
+  });
+  if (!r.success) return;
+  state.evaluation = r.evaluation;
+  renderEvaluation(r.evaluation);
+}
+
+function renderEvaluation(ev) {
+  const badge = document.getElementById('determinantBadge');
+  const label = document.getElementById('determinantLabel');
+  const flags = document.getElementById('triageFlags');
+  const banner = document.getElementById('earlySendBanner');
+  const reasonsEl = document.getElementById('earlySendReasons');
+  const prioSel = document.getElementById('prioritySelect');
+
+  badge.textContent = ev.determinant_code || 'Case Entry';
+  badge.className = 'badge ' + (ev.suggested_priority === 'P1' ? 'bg-danger' :
+                                ev.suggested_priority === 'P2' ? 'bg-warning text-dark' : 'bg-info text-dark');
+  label.textContent = ev.determinant_label || '';
+
+  if (ev.suggested_priority) prioSel.value = ev.suggested_priority;
+
+  flags.innerHTML = '';
+  for (const h of (ev.hazards || [])) {
+    flags.innerHTML += `<span class="badge bg-warning text-dark">Hazard: ${esc(h)}</span>`;
+  }
+  for (const ma of (ev.multi_agency || [])) {
+    flags.innerHTML += `<span class="badge bg-secondary">Multi-agency: ${esc(ma)}</span>`;
+  }
+
+  if (ev.early_send_triggered) {
+    banner.style.display = '';
+    reasonsEl.textContent = (ev.early_send_reasons || []).join(' · ');
+    document.getElementById('earlySendControls').style.display = state.incidentId ? 'none' : 'flex';
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
+function collectIntakePayload() {
+  const form = document.getElementById('intakeForm');
+  const f = Object.fromEntries(new FormData(form).entries());
+  for (const k of ['latitude', 'longitude']) f[k] = f[k] ? parseFloat(f[k]) : null;
+  if (!f.problem_text && state.evaluation && state.evaluation.complaint_title) {
+    f.problem_text = state.evaluation.complaint_title;
+  }
+  return f;
+}
+
+async function persistTriage() {
+  if (!state.intakeId || state.discipline === 'none') return null;
+  const pack = activePack();
+  if (!pack) return null;
+  const r = await api(`/intakes/${state.intakeId}/triage`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      pack_id: pack.id,
+      complaint_code: state.complaintCode,
+      case_entry: state.caseEntry,
+      answers: state.answers,
+      pdi_acknowledged: state.pdiAck,
+    }),
+  });
+  if (r.success && r.evaluation) {
+    state.evaluation = r.evaluation;
+    renderEvaluation(r.evaluation);
+  }
+  return r;
+}
+
+function updateActiveCallHeader() {
+  const title = document.getElementById('formTitle');
+  const badge = document.getElementById('activeCallBadge');
+  const submitBtn = document.getElementById('submitBtn');
+  const resetBtn = document.getElementById('resetCallBtn');
+  if (state.intakeId) {
+    title.textContent = state.incidentId
+      ? `Active call — Intake #${state.intakeId} (Routed → Incident #${state.incidentId})`
+      : `Editing Intake #${state.intakeId}`;
+    badge.textContent = state.incidentId
+      ? 'Dispatched — continuing Key Questions & PDIs streams straight to incident chronology'
+      : 'Open intake — save triage updates or route when ready';
+    submitBtn.textContent = 'Save triage update';
+    resetBtn.style.display = '';
+  } else {
+    title.textContent = 'New intake';
+    badge.textContent = '';
+    submitBtn.textContent = 'Create intake';
+    resetBtn.style.display = 'none';
+  }
+}
+
+function resetCallForm() {
+  document.getElementById('intakeForm').reset();
+  state.intakeId = null;
+  state.incidentId = null;
+  state.complaintCode = null;
+  state.caseEntry = {};
+  state.answers = {};
+  state.pdiAck = [];
+  state.evaluation = null;
+  document.getElementById('formMsg').textContent = '';
+  document.getElementById('earlySendBanner').style.display = 'none';
+  updateActiveCallHeader();
+  renderTriagePanel();
+}
+
+document.getElementById('resetCallBtn').addEventListener('click', resetCallForm);
+
+document.getElementById('earlySendBtn').addEventListener('click', async () => {
+  const msg = document.getElementById('formMsg');
+  const target = document.getElementById('earlySendTarget').value || 'MAIN';
+  if (!state.intakeId) {
+    const f = collectIntakePayload();
+    const r = await api('/intakes', {method: 'POST', body: JSON.stringify(f)});
+    if (!r.success) { msg.textContent = r.message || 'Create intake failed'; return; }
+    state.intakeId = r.intake.id;
+  }
+  await persistTriage();
+  const rr = await api(`/intakes/${state.intakeId}/route`, {
+    method: 'POST',
+    body: JSON.stringify({target}),
+  });
+  if (!rr.success) { msg.textContent = rr.message || 'Early Send route failed'; return; }
+  state.incidentId = rr.incident.id;
+  msg.className = 'small text-danger fw-bold';
+  msg.textContent = `Early Send dispatched as Incident #${rr.incident.id} (${rr.incident.incident_number}) — continue Key Questions & PDIs below`;
+  updateActiveCallHeader();
+  document.getElementById('earlySendControls').style.display = 'none';
+  loadIntakes();
+});
 
 async function loadIntakes() {
   const r = await api('/intakes?state=OPEN');
@@ -105,20 +608,53 @@ async function loadIntakes() {
   const tbody = document.querySelector('#intakeTable tbody');
   tbody.innerHTML = '';
   document.getElementById('empty').style.display = intakes.length ? 'none' : '';
+  const opts = targetOptionsHtml();
   for (const i of intakes) {
-    const opts = ['<option value="MAIN">CAD Main</option>']
-      .concat(events.map(e => `<option value="${esc(e.id)}">Event: ${esc(e.code)}</option>`))
-      .join('');
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${esc(i.id)}</td><td>${esc(i.source||'')}</td>
+    tr.innerHTML = `<td>${esc(i.id)}</td>
       <td>${i.priority_code ? `<span class="st pri-${esc(i.priority_code.toLowerCase())}">${esc(i.priority_code)}</span>` : ''}</td>
       <td>${esc(i.caller_name||'')}<br><small class="text-muted">${esc(i.callback_number||'')}</small></td>
-      <td>${esc(i.location_text||'')}</td><td>${esc((i.problem_text||'').slice(0,60))}</td>
-      <td><select class="form-select form-select-sm" id="tgt-${esc(i.id)}">${opts}</select></td>
-      <td><button class="btn btn-success btn-sm" onclick="route(${esc(i.id)})">Route</button>
-          <button class="btn btn-outline-danger btn-sm" onclick="closeIntake(${esc(i.id)})">Close</button></td>`;
+      <td>${esc(i.location_text||'')}</td>
+      <td>${i.ampds_code ? `<span class="badge bg-info text-dark me-1">${esc(i.ampds_code)}</span>` : ''}${esc((i.problem_text||'').slice(0,48))}</td>
+      <td><select class="form-select form-select-sm" id="tgt-${esc(i.id)}" style="min-width:95px;">${opts}</select></td>
+      <td class="intake-actions">
+        <button class="btn btn-outline-primary btn-sm" onclick="openIntakeTriage(${esc(i.id)})">Triage</button>
+        <button class="btn btn-success btn-sm" onclick="route(${esc(i.id)})">Route</button>
+        <button class="btn btn-outline-danger btn-sm" onclick="closeIntake(${esc(i.id)})">Close</button>
+      </td>`;
     tbody.appendChild(tr);
   }
+}
+
+async function openIntakeTriage(id) {
+  const r = await api(`/intakes/${id}`);
+  if (!r.success) return;
+  const i = r.intake;
+  const form = document.getElementById('intakeForm');
+  for (const k of ['location_text', 'callback_number', 'caller_name', 'source',
+                   'priority_code', 'ampds_code', 'problem_text', 'operator_summary', 'latitude', 'longitude']) {
+    if (form.elements[k]) form.elements[k].value = i[k] ?? '';
+  }
+  setSelectedMpds(i.ampds_code || '', i.problem_text || '');
+  state.intakeId = i.id;
+  state.incidentId = i.incident_id || null;
+  const tr = await api(`/intakes/${id}/triage`);
+  if (tr.success && tr.triage) {
+    state.discipline = tr.triage.discipline;
+    state.complaintCode = tr.triage.complaint_code;
+    state.caseEntry = tr.triage.case_entry || {};
+    state.answers = tr.triage.answers || {};
+    state.pdiAck = tr.triage.pdi_acknowledged || [];
+    document.querySelectorAll('.triage-tabs button').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.discipline === state.discipline);
+    });
+    document.getElementById('triagePanel').style.display = '';
+    renderTriagePanel();
+    if (tr.evaluation) renderEvaluation(tr.evaluation);
+  } else {
+    renderTriagePanel();
+  }
+  updateActiveCallHeader();
 }
 
 async function route(id) {
@@ -126,6 +662,10 @@ async function route(id) {
   const r = await api(`/intakes/${id}/route`,
                       {method: 'POST', body: JSON.stringify({target})});
   if (!r.success) { alert(r.message || 'Route failed'); return; }
+  if (state.intakeId === id) {
+    state.incidentId = r.incident.id;
+    updateActiveCallHeader();
+  }
   loadIntakes();
 }
 
@@ -133,30 +673,138 @@ async function closeIntake(id) {
   const r = await api(`/intakes/${id}/close`,
                       {method: 'POST', body: JSON.stringify({state: 'CANCELLED'})});
   if (!r.success) { alert(r.message || 'Close failed'); return; }
+  if (state.intakeId === id) resetCallForm();
   loadIntakes();
 }
 
 document.getElementById('intakeForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const f = Object.fromEntries(new FormData(e.target).entries());
-  for (const k of ['latitude', 'longitude']) f[k] = f[k] ? parseFloat(f[k]) : null;
-  const r = await api('/intakes', {method: 'POST', body: JSON.stringify(f)});
   const msg = document.getElementById('formMsg');
+  if (state.intakeId) {
+    const tr = await persistTriage();
+    msg.className = 'small text-success';
+    msg.textContent = (tr && tr.success)
+      ? `Saved triage [${tr.triage.determinant_code}]` + (state.incidentId ? ` → Incident #${state.incidentId}` : '')
+      : (tr && tr.message) || 'Saved';
+    loadIntakes();
+    return;
+  }
+
+  const f = collectIntakePayload();
+  const r = await api('/intakes', {method: 'POST', body: JSON.stringify(f)});
   if (r.success) {
+    state.intakeId = r.intake.id;
+    let triageSuffix = '';
+    if (state.discipline !== 'none' &&
+        (state.complaintCode || Object.keys(state.caseEntry).length || Object.keys(state.answers).length)) {
+      const tr = await persistTriage();
+      if (tr && tr.success) triageSuffix = ` [${tr.triage.determinant_code}]`;
+    }
     const dups = r.duplicate_candidates || [];
-    msg.textContent = 'Created #' + r.intake.id +
+    msg.textContent = 'Created #' + r.intake.id + triageSuffix +
       (dups.length ? ' — possible duplicates: ' +
        dups.map(d => '#' + d.incident.id + ' (' + d.reasons.join(', ') + ')')
            .join('; ') : '');
-    if (dups.length) msg.className = 'ms-2 small text-danger fw-bold';
-    else msg.className = 'ms-2 small text-muted';
+    if (dups.length) msg.className = 'small text-danger fw-bold';
+    else msg.className = 'small text-muted';
+    state.intakeId = null;
+    state.incidentId = null;
+    state.complaintCode = null;
+    state.caseEntry = {};
+    state.answers = {};
+    state.pdiAck = [];
     e.target.reset();
+    clearSelectedMpds();
+    document.getElementById('caseTypeSearch').value = '';
+    document.getElementById('earlySendBanner').style.display = 'none';
+    renderTriagePanel();
     loadIntakes();
   } else {
     msg.textContent = r.message || 'Failed';
   }
 });
 
-loadEvents().then(loadIntakes);
+let _caseTypeTimer = null;
+function setSelectedMpds(code, label) {
+  const input = document.getElementById('ampdsCodeInput');
+  const badge = document.getElementById('selectedMpdsBadge');
+  if (input) input.value = code || '';
+  if (badge) {
+    if (code) {
+      badge.textContent = 'MPDS ' + code + ' ×';
+      badge.style.display = '';
+    } else {
+      badge.textContent = '';
+      badge.style.display = 'none';
+    }
+  }
+  if (label && document.getElementById('caseTypeSearch')) {
+    document.getElementById('caseTypeSearch').value = label;
+  }
+}
+
+function clearSelectedMpds() {
+  setSelectedMpds('', '');
+}
+
+document.getElementById('selectedMpdsBadge').addEventListener('click', () => {
+  clearSelectedMpds();
+});
+
+async function searchCaseTypesUI(q) {
+  const menu = document.getElementById('caseTypeMenu');
+  const r = await api('/case-types?limit=20&q=' + encodeURIComponent(q || ''));
+  const items = (r && r.case_types) || [];
+  menu.innerHTML = '';
+  if (q && q.trim()) {
+    const free = document.createElement('div');
+    free.className = 'case-type-item text-muted';
+    free.innerHTML = `<span>Use free text: <strong>${esc(q.trim())}</strong></span><span class="badge bg-secondary">Free text</span>`;
+    free.onclick = () => {
+      clearSelectedMpds();
+      document.getElementById('caseTypeSearch').value = q.trim();
+      const pt = document.querySelector('#intakeForm [name="problem_text"]');
+      if (pt) pt.value = q.trim();
+      menu.style.display = 'none';
+    };
+    menu.appendChild(free);
+  }
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'case-type-item';
+    row.innerHTML = `<span><strong class="text-info">${esc(item.code)}</strong> — ${esc(item.description)}</span>
+      <span class="badge bg-secondary">${esc(item.priority || '')}</span>`;
+    row.onclick = () => {
+      setSelectedMpds(item.code, item.label);
+      const pt = document.querySelector('#intakeForm [name="problem_text"]');
+      if (pt) pt.value = item.label;
+      const pri = document.getElementById('prioritySelect');
+      if (pri && item.priority) pri.value = item.priority;
+      menu.style.display = 'none';
+    };
+    menu.appendChild(row);
+  }
+  menu.style.display = menu.children.length ? 'block' : 'none';
+}
+
+const caseTypeInput = document.getElementById('caseTypeSearch');
+caseTypeInput.addEventListener('input', e => {
+  const val = e.target.value;
+  const pt = document.querySelector('#intakeForm [name="problem_text"]');
+  if (pt) pt.value = val;
+  if (!val.trim()) clearSelectedMpds();
+  clearTimeout(_caseTypeTimer);
+  _caseTypeTimer = setTimeout(() => searchCaseTypesUI(val), 150);
+});
+caseTypeInput.addEventListener('focus', () => {
+  searchCaseTypesUI(caseTypeInput.value);
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('.case-type-wrap')) {
+    document.getElementById('caseTypeMenu').style.display = 'none';
+  }
+});
+
+Promise.all([loadEvents(), loadPacks()]).then(loadIntakes);
 </script>
 {% endblock %}

@@ -211,7 +211,7 @@ def stage_location_pack(workspace_id, csv_text, source_filename=None,
         staged.append(loc)
 
         if active and any(loc_kwargs[field] for field in (
-                'primary_responder', 'secondary_responder', 'response_area', 'map_reference')):
+                'primary_responder', 'secondary_responder')):
             staged_rule = EventResponseRule(
                 event_workspace_id=workspace.id,
                 pack_id=pack.id,
@@ -307,17 +307,33 @@ def resolve_event_response(workspace_id, map_reference=None,
         ~matching_locations.filter_by(active=False).exists(),
         matching_locations.filter_by(active=True).exists(),
     ))
+    def _pick_rule(query):
+        # Prefer rules with a responder configured (never let an empty rule
+        # shadow a populated one), and prefer explicit workspace rules over
+        # pack-imported defaults.
+        has_responder = db.case(
+            (db.or_(
+                db.and_(EventResponseRule.primary_responder.isnot(None),
+                        EventResponseRule.primary_responder != ''),
+                db.and_(EventResponseRule.secondary_responder.isnot(None),
+                        EventResponseRule.secondary_responder != ''),
+            ), 0),
+            else_=1,
+        )
+        is_pack_rule = db.case((EventResponseRule.pack_id.is_(None), 0), else_=1)
+        return query.order_by(has_responder, is_pack_rule, EventResponseRule.id).first()
+
     rule = None
     if map_reference:
-        rule = rules.filter_by(map_reference=map_reference).first()
+        rule = _pick_rule(rules.filter_by(map_reference=map_reference))
     if rule is None and response_area:
-        rule = rules.filter_by(response_area=response_area).first()
+        rule = _pick_rule(rules.filter_by(response_area=response_area))
     location = None
     if event_location_id and active_pack:
         location = EventLocation.query.filter_by(
             id=event_location_id, pack_id=active_pack.id, active=True).first()
         if location and rule is None and location.response_area:
-            rule = rules.filter_by(response_area=location.response_area).first()
+            rule = _pick_rule(rules.filter_by(response_area=location.response_area))
     result = {
         'response_area': (rule.response_area if rule else
                           getattr(location, 'response_area', None)),
@@ -373,6 +389,9 @@ def create_intake(data, actor, session=None):
         priority_code=data.get('priority_code'),
         priority_rank=priority_rank_for(data.get('priority_code'),
                                         data.get('priority_rank')),
+        ampds_code=(data.get('ampds_code').strip().upper()[:20]
+                    if isinstance(data.get('ampds_code'), str) and data.get('ampds_code').strip()
+                    else None),
         incident_type_id=data.get('incident_type_id'),
         operator_user_id=_actor_id(actor),
     )
@@ -421,8 +440,9 @@ def update_intake(intake_id, data, actor, expected_version=None, session=None):
     editable = ('caller_name', 'callback_number', 'location_text',
                 'problem_text', 'operator_summary', 'hazards',
                 'other_agencies', 'narrative', 'priority_code',
-                'priority_rank', 'incident_type_id', 'event_workspace_id',
-                'location_id', 'event_location_id', 'latitude', 'longitude')
+                'priority_rank', 'ampds_code', 'incident_type_id',
+                'event_workspace_id', 'location_id', 'event_location_id',
+                'latitude', 'longitude')
     changed = []
     for field in editable:
         if field in data and getattr(intake, field) != data[field]:
@@ -433,6 +453,15 @@ def update_intake(intake_id, data, actor, expected_version=None, session=None):
         return intake
     if 'priority_code' in data and 'priority_rank' not in data:
         intake.priority_rank = priority_rank_for(intake.priority_code)
+    if 'ampds_code' in data:
+        raw_code = intake.ampds_code
+        intake.ampds_code = (raw_code.strip().upper()[:20]
+                             if isinstance(raw_code, str) and raw_code.strip()
+                             else None)
+        if intake.incident_id:
+            inc = sess.get(Incident, intake.incident_id)
+            if inc is not None:
+                inc.ampds_code = intake.ampds_code
     intake.row_version += 1
     correlation = uuid.uuid4().hex
     for field, old, new in changed:
@@ -538,6 +567,7 @@ def route_intake(intake_id, target, actor, session=None):
         created_by_id=_actor_id(actor),
     )
     incident.owning_application = owning_app
+    incident.ampds_code = intake.ampds_code
     incident.event_workspace_id = workspace.id if workspace else \
         intake.event_workspace_id
     incident.event_location_id = intake.event_location_id
@@ -549,6 +579,9 @@ def route_intake(intake_id, target, actor, session=None):
     intake.routed_application = owning_app
     intake.routed_at = datetime.utcnow()
     intake.incident_id = incident.id
+
+    from core.triage import attach_triage_to_incident
+    attach_triage_to_incident(intake, incident, actor=actor, session=sess)
 
     _chron(CA.INTAKE_ROUTED, incident_id=incident.id, intake_id=intake.id,
            entity_type='intake', entity_id=intake.id, actor=actor, session=sess,

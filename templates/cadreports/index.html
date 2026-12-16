@@ -51,18 +51,15 @@ function params() {
   if (fOwner.value) q.set('owning_application', fOwner.value);
   if (fPri.value) q.set('priority', fPri.value);
   if (fOpen.value) q.set('open', '1');
+  if (fQ.value.trim().length >= 2) q.set('q', fQ.value.trim());
   q.set('limit', '200');
   return q;
 }
 
 async function load() {
-  csvBtn.href = '/api/core/incidents.csv?' + params();
-  let r;
-  if (fQ.value.trim().length >= 2) {
-    r = await api('/incidents/search?q=' + encodeURIComponent(fQ.value.trim()));
-  } else {
-    r = await api('/incidents?' + params());
-  }
+  const p = params();
+  csvBtn.href = '/api/core/incidents.csv?' + p;
+  const r = await api('/incidents?' + p);
   const list = r.incidents || [];
   rows.innerHTML = '';
   empty.style.display = list.length ? 'none' : '';
