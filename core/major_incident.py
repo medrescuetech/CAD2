@@ -303,14 +303,14 @@ def transfer_units(mi_id, unit_ids, actor, role='support', reason=None,
     unit_ids = list(dict.fromkeys(int(u) for u in unit_ids or []))
     if not unit_ids:
         raise CoreError('Select at least one unit')
-    if release_other:
-        # Lock source incidents before the destination, matching the
-        # source-then-survivor order used by cancel_as_duplicate.
-        sources = {r.incident_id for uid in unit_ids
-                   for r in _active_responses(sess, uid)} - {mi.incident_id}
-        for incident_id in sorted(sources):
-            service._lock_dispatch_incident(sess, incident_id)
-    mi = _get_mi(mi_id, sess, lock=True)
+    # Lock all involved incidents (sources and destination) in deterministic
+    # ascending ID order regardless of release_other, avoiding deadlocks
+    # between concurrent release and override/non-release unit transfers.
+    involved = {r.incident_id for uid in unit_ids
+                for r in _active_responses(sess, uid)} | {mi.incident_id}
+    for incident_id in sorted(involved):
+        service._lock_dispatch_incident(sess, incident_id)
+    mi = sess.get(MajorIncident, mi_id, populate_existing=True)
     if mi.status != MajorIncident.STATUS_ACTIVE:
         raise ConflictError('Units can only be committed while the major '
                             'incident is active')
