@@ -211,7 +211,7 @@ def stage_location_pack(workspace_id, csv_text, source_filename=None,
         staged.append(loc)
 
         if active and any(loc_kwargs[field] for field in (
-                'primary_responder', 'secondary_responder', 'response_area', 'map_reference')):
+                'primary_responder', 'secondary_responder')):
             staged_rule = EventResponseRule(
                 event_workspace_id=workspace.id,
                 pack_id=pack.id,
@@ -307,17 +307,33 @@ def resolve_event_response(workspace_id, map_reference=None,
         ~matching_locations.filter_by(active=False).exists(),
         matching_locations.filter_by(active=True).exists(),
     ))
+    def _pick_rule(query):
+        # Prefer rules with a responder configured (never let an empty rule
+        # shadow a populated one), and prefer explicit workspace rules over
+        # pack-imported defaults.
+        has_responder = db.case(
+            (db.or_(
+                db.and_(EventResponseRule.primary_responder.isnot(None),
+                        EventResponseRule.primary_responder != ''),
+                db.and_(EventResponseRule.secondary_responder.isnot(None),
+                        EventResponseRule.secondary_responder != ''),
+            ), 0),
+            else_=1,
+        )
+        is_pack_rule = db.case((EventResponseRule.pack_id.is_(None), 0), else_=1)
+        return query.order_by(has_responder, is_pack_rule, EventResponseRule.id).first()
+
     rule = None
     if map_reference:
-        rule = rules.filter_by(map_reference=map_reference).first()
+        rule = _pick_rule(rules.filter_by(map_reference=map_reference))
     if rule is None and response_area:
-        rule = rules.filter_by(response_area=response_area).first()
+        rule = _pick_rule(rules.filter_by(response_area=response_area))
     location = None
     if event_location_id and active_pack:
         location = EventLocation.query.filter_by(
             id=event_location_id, pack_id=active_pack.id, active=True).first()
         if location and rule is None and location.response_area:
-            rule = rules.filter_by(response_area=location.response_area).first()
+            rule = _pick_rule(rules.filter_by(response_area=location.response_area))
     result = {
         'response_area': (rule.response_area if rule else
                           getattr(location, 'response_area', None)),

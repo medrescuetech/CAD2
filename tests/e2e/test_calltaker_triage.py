@@ -346,3 +346,85 @@ def test_zero_config_free_text_and_mpds_standalone_workflow(app):
     assert 'toggleQuickInc()' in main_html
     assert 'toggleQuickUnit()' in main_html
     assert 'qIncCase' in main_html
+
+
+def test_event_cad_empty_pack_rule_does_not_shadow_populated_rule(app):
+    """Activating a location pack with no responders must not shadow a populated rule."""
+    from core import service
+    from core.models import EventResponseRule
+    from extensions import db
+
+    with app.app_context():
+        ws = service.create_event_workspace({
+            'code': 'EVT-NOSHADOW',
+            'name': 'No-Shadow Event',
+        })
+        csv_text = 'location_name,map_reference,response_area\nMain Stage,GRID-A1,Sector North\n'
+        pack, _ = service.stage_location_pack(ws.id, csv_text)
+        service.activate_location_pack(pack.id)
+        db.session.commit()
+
+        # No empty rule should have been auto-created
+        assert EventResponseRule.query.filter_by(
+            event_workspace_id=ws.id, map_reference='GRID-A1').count() == 0
+
+        # Even if a legacy empty rule exists alongside a populated rule, the populated rule wins
+        db.session.add(EventResponseRule(
+            event_workspace_id=ws.id, pack_id=pack.id,
+            map_reference='GRID-A1', response_area='Sector North',
+            primary_responder=None, secondary_responder=None,
+        ))
+        db.session.add(EventResponseRule(
+            event_workspace_id=ws.id, pack_id=None,
+            map_reference='GRID-A1', response_area='Sector North',
+            primary_responder='MEDIC-1', secondary_responder='MEDIC-2',
+        ))
+        db.session.commit()
+
+        resolved = service.resolve_event_response(ws.id, map_reference='GRID-A1')
+        assert resolved['primary_responder'] == 'MEDIC-1'
+        assert resolved['secondary_responder'] == 'MEDIC-2'
+
+
+def test_cad_reports_closed_status_plus_text_search_matches_csv(app):
+    """Combining lifecycle_status=CLOSED with q text search returns identical rows in JSON and CSV."""
+    client = _login(app)
+
+    r_open = client.post('/api/core/incidents', json={
+        'location': 'Harbour Pier 9',
+        'description': 'Harbour filter parity check',
+        'priority': 'P2',
+    })
+    assert r_open.status_code == 201
+    open_id = r_open.get_json()['incident']['id']
+
+    r_closed = client.post('/api/core/incidents', json={
+        'location': 'Harbour Pier 10',
+        'description': 'Harbour filter parity check',
+        'priority': 'P2',
+    })
+    assert r_closed.status_code == 201
+    closed_id = r_closed.get_json()['incident']['id']
+
+    r_close = client.post(f'/api/core/incidents/{closed_id}/close', json={
+        'outcome': 'Resolved',
+    })
+    assert r_close.status_code == 200
+
+    qs = 'lifecycle_status=CLOSED&q=Harbour'
+    r_list = client.get('/api/core/incidents?' + qs)
+    assert r_list.status_code == 200
+    list_ids = [i['id'] for i in r_list.get_json()['incidents']]
+    assert closed_id in list_ids
+    assert open_id not in list_ids
+
+    r_search = client.get('/api/core/incidents/search?' + qs)
+    assert r_search.status_code == 200
+    search_ids = [i['id'] for i in r_search.get_json()['incidents']]
+    assert search_ids == list_ids
+
+    r_csv = client.get('/api/core/incidents.csv?' + qs)
+    assert r_csv.status_code == 200
+    csv_text = r_csv.get_data(as_text=True)
+    assert 'Harbour Pier 10' in csv_text
+    assert 'Harbour Pier 9' not in csv_text
