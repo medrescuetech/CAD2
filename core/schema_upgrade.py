@@ -18,6 +18,8 @@ _INCIDENT_COLUMNS = {
     'closed_by_id': 'INTEGER REFERENCES users (id)',
     'closure_outcome': 'VARCHAR(64)',
     'urgent_update': 'BOOLEAN DEFAULT FALSE',
+    'coordinate_source': 'VARCHAR(32)',
+    'coordinate_accuracy_m': 'FLOAT',
 }
 
 

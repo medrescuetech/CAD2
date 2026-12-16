@@ -28,7 +28,11 @@ create indexes.
 | `FLASK_ENV` | no | `development` | set `production` |
 | `PORT` | no | `5000` | listen port |
 | `BASE_URL` | no | — | external URL for links in notifications |
-| `CAD_MAP_ENABLED` | no | off | `1` enables the map panel on CAD Main |
+| `CAD_MAP_ENABLED` | no | on | `0` hides the CAD Main map panel (pin entry by text still works) |
+| `CAD_MAP_TILE_URL` | no | OpenStreetMap | Leaflet tile URL template, e.g. an internal/offline tile server |
+| `CAD_MAP_TILE_ATTRIBUTION` | no | `© OpenStreetMap contributors` | tile attribution HTML |
+| `CAD_MAP_DEFAULT_CENTER` | no | `0,0` | `lat,lon` shown before any incident pins exist |
+| `CAD_MAP_DEFAULT_ZOOM` / `CAD_MAP_MAX_ZOOM` | no | `2` / `19` | initial and maximum zoom |
 | `CAD_CONSOLE_RATELIMIT` | no | `900 per hour` | per-operator limit for each CAD Main polling endpoint |
 | `PCR_ENABLED` | no | off | `1` enables PCR push integration |
 | `PCR_CLIENT` | w/ PCR | — | `{client}` path segment at pcr.epcr.com.au |

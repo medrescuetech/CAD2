@@ -13,7 +13,7 @@ from models import Permission, Incident
 from utils.csv_export import spreadsheet_safe
 from utils.decorators import permission_required
 from utils.rate_limiting import console_rate_limit, get_operator_limiter_key
-from core import service
+from core import geo, service
 from core.models import (Alert, EventLocationPack, EventWorkspace, Intake,
                          OperatorAssignment, Response, UrgentMessage,
                          ChronologyEntry)
@@ -312,6 +312,93 @@ def update_incident(incident_id):
     if commit_err:
         return commit_err
     return jsonify({'success': True, 'incident': incident.to_dict()})
+
+
+@core_api.route('/incidents/<int:incident_id>/coordinates', methods=['POST'])
+@login_required
+@permission_required(Permission.EDIT_INCIDENT)
+def set_incident_coordinates(incident_id):
+    """Set, correct or clear the fixed incident pin (audited in chronology).
+
+    Body: row_version, and either coordinates (text in decimal/DMS/DDM),
+    latitude+longitude, or clear=true. Optional source, accuracy_m.
+    """
+    data = request.get_json(silent=True) or {}
+    expected_version = data.get('row_version')
+    if expected_version is None:
+        return jsonify({'success': False,
+                        'message': 'row_version is required for optimistic '
+                                   'concurrency'}), 400
+    if not data.get('clear') and not (data.get('coordinates') or (
+            data.get('latitude') is not None and
+            data.get('longitude') is not None)):
+        return jsonify({'success': False,
+                        'message': 'coordinates or latitude/longitude '
+                                   'required'}), 400
+    try:
+        incident = service.set_incident_coordinates(
+            incident_id, actor=current_user,
+            expected_version=expected_version,
+            coordinates=None if data.get('clear') else data.get('coordinates'),
+            latitude=None if data.get('clear') else data.get('latitude'),
+            longitude=None if data.get('clear') else data.get('longitude'),
+            source=data.get('source') or 'manual',
+            accuracy_m=data.get('accuracy_m'),
+            source_application=data.get('source_application') or 'MAIN')
+    except service.CoreError as e:
+        return _err(e)
+    commit_err = _commit()
+    if commit_err:
+        return commit_err
+    result = incident.to_dict()
+    result['coordinate_formats'] = geo.formats(incident.latitude,
+                                               incident.longitude)
+    return jsonify({'success': True, 'incident': result})
+
+
+@core_api.route('/geo/parse', methods=['GET'])
+@login_required
+def parse_coordinates():
+    try:
+        lat, lon = geo.parse(request.args.get('q'))
+    except geo.CoordinateError as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
+    return jsonify({'success': True, 'latitude': lat, 'longitude': lon,
+                    'formats': geo.formats(lat, lon)})
+
+
+@core_api.route('/map/reference-locations', methods=['GET'])
+@login_required
+@permission_required(Permission.VIEW_INCIDENTS)
+def map_reference_locations():
+    """Fixed reference points: active event-pack locations and the
+    location register. Optional event_workspace_id narrows pack points."""
+    from models import Location
+    points = []
+    ws_id = request.args.get('event_workspace_id', type=int)
+    workspaces = ([ws_id] if ws_id else
+                  [w.id for w in EventWorkspace.query.filter(
+                      EventWorkspace.status == EventWorkspace.STATUS_ACTIVE
+                  ).all()])
+    for wid in workspaces:
+        for loc in service.active_event_locations(wid):
+            if loc.latitude is None or loc.longitude is None:
+                continue
+            points.append({
+                'kind': 'event_location', 'id': loc.id,
+                'event_workspace_id': loc.event_workspace_id,
+                'name': loc.location_name,
+                'map_reference': loc.map_reference,
+                'response_area': loc.response_area,
+                'latitude': loc.latitude, 'longitude': loc.longitude})
+    if request.args.get('include_register', '1') == '1':
+        for loc in Location.query.filter_by(active=True).limit(500).all():
+            points.append({
+                'kind': 'location', 'id': loc.id, 'name': loc.name,
+                'type': loc.type, 'address': loc.address,
+                'latitude': loc.latitude, 'longitude': loc.longitude})
+    return jsonify({'success': True, 'locations': points,
+                    'count': len(points)})
 
 
 @core_api.route('/incidents/<int:incident_id>/alerts', methods=['GET'])
