@@ -6,6 +6,7 @@ class SocketManager {
         this.reconnectAttempts = 0;
         this.maxReconnectAttempts = 5;
         this.handlers = new Map();
+        this._disconnectAlertShown = false;
         
         // Bind methods
         this.connect = this.connect.bind(this);
@@ -14,9 +15,24 @@ class SocketManager {
         this.on = this.on.bind(this);
         this.off = this.off.bind(this);
         
+        // Check if WebSockets are enabled and user is authenticated
+        let wsEnabled = true;
+        try {
+            const cfgEl = document.querySelector('meta[name="app-config"]');
+            if (cfgEl) {
+                const cfg = JSON.parse(cfgEl.content || '{}');
+                if (cfg.websockets_enabled === false) wsEnabled = false;
+            }
+        } catch (e) {}
+        if (!document.body || !document.body.dataset.userId || typeof io === 'undefined') {
+            wsEnabled = false;
+        }
+        
         // Initialize
         this.initializeEventListeners();
-        this.connect();
+        if (wsEnabled) {
+            this.connect();
+        }
     }
     
     initializeEventListeners() {
@@ -59,6 +75,7 @@ class SocketManager {
             console.log('Socket.IO connected');
             this.connected = true;
             this.reconnectAttempts = 0;
+            this._disconnectAlertShown = false;
             this.emit('connection_status', { status: 'connected' });
             window.dispatchEvent(new Event('socket_initialized'));
         });
@@ -72,7 +89,10 @@ class SocketManager {
         this.socket.on('connect_error', (error) => {
             console.error('Socket.IO error:', error);
             this.emit('connection_status', { status: 'error', error: error.message });
-            showAlert('danger', 'Lost connection to server. Attempting to reconnect...');
+            if (!this._disconnectAlertShown) {
+                this._disconnectAlertShown = true;
+                showAlert('danger', 'Lost connection to server. Attempting to reconnect...');
+            }
         });
         
         this.socket.on('reconnect', (attemptNumber) => {

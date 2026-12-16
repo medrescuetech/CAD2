@@ -256,3 +256,48 @@ body {
 .font-lg { font-size: var(--font-size-lg); }
 
 .font-bold { font-weight: var(--font-weight-bold); }
+
+/* 9-dot App Launcher menu (shared across all pages extending base.html) */
+.app-menu-toggle {
+    padding: .4rem .7rem;
+    color: rgba(255, 255, 255, .9) !important;
+}
+.app-menu-toggle:hover { color: #fff !important; }
+.app-menu {
+    min-width: 320px;
+    background: #14181f;
+    border: 1px solid #2a3442;
+    border-radius: 10px;
+    max-height: 80vh;
+    overflow-y: auto;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .35);
+    z-index: 1060;
+}
+.app-menu-section {
+    color: #8b98ab;
+    font-size: .65rem;
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    margin: .5rem 0 .35rem;
+}
+.app-menu-section:first-child { margin-top: 0; }
+.app-menu-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+}
+.app-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 10px 6px;
+    border-radius: 8px;
+    color: #d5dce6;
+    text-decoration: none;
+    font-size: .72rem;
+    text-align: center;
+}
+.app-tile i { font-size: 1.15rem; color: #5da3f7; }
+.app-tile:hover { background: #1f2833; color: #fff; text-decoration: none; }

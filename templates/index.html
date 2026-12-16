@@ -211,7 +211,9 @@
 {% block scripts %}
 {{ super() }}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+{% if websockets_enabled|default(True) %}
 <script src="{{ url_for('static', filename='js/websocket.js') }}"></script>
+{% endif %}
 
 <script>
 // Initialize map
@@ -219,9 +221,10 @@ let map;
 let markers = {};
 
 function initMap() {
-    map = L.map('map').setView([{{ default_lat }}, {{ default_lng }}], 12);
+    if (typeof L === 'undefined') return;
+    map = L.map('map').setView([{{ default_lat|default(-31.9505) }}, {{ default_lng|default(115.8605) }}], 12);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: ' OpenStreetMap contributors'
+        attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
     
     // Load initial markers
@@ -230,38 +233,42 @@ function initMap() {
 
 function updateMap() {
     fetch('/api/map/data')
-        .then(response => response.json())
+        .then(response => response.ok ? response.json() : {units: [], incidents: []})
         .then(data => {
+            if (!map) return;
             // Clear existing markers
             Object.values(markers).forEach(marker => map.removeLayer(marker));
             markers = {};
             
             // Add unit markers
-            data.units.forEach(unit => {
+            (data.units || []).forEach(unit => {
+                if (unit.lat == null || unit.lng == null) return;
                 const marker = L.marker([unit.lat, unit.lng], {
                     title: unit.name,
                     icon: L.divIcon({
                         className: 'unit-marker',
-                        html: `<i class="fas fa-ambulance text-${unit.status_class}"></i>`,
+                        html: `<i class="fas fa-ambulance text-${unit.status_class || 'primary'}"></i>`,
                         iconSize: [24, 24]
                     })
                 }).addTo(map);
-                markers[unit.id] = marker;
+                markers['u-' + unit.id] = marker;
             });
             
             // Add incident markers
-            data.incidents.forEach(incident => {
+            (data.incidents || []).forEach(incident => {
+                if (incident.lat == null || incident.lng == null) return;
                 const marker = L.marker([incident.lat, incident.lng], {
                     title: `Incident #${incident.id}`,
                     icon: L.divIcon({
                         className: 'incident-marker',
-                        html: `<i class="fas fa-exclamation-triangle text-${incident.priority_class}"></i>`,
+                        html: `<i class="fas fa-exclamation-triangle text-${incident.priority_class || 'danger'}"></i>`,
                         iconSize: [24, 24]
                     })
                 }).addTo(map);
-                markers[incident.id] = marker;
+                markers['i-' + incident.id] = marker;
             });
-        });
+        })
+        .catch(() => {});
 }
 
 // Initialize map on load

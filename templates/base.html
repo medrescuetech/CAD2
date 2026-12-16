@@ -7,6 +7,7 @@
         "environment": config.get("ENV", "production"),
         "debug": config.get("DEBUG", False),
         "testing": config.get("TESTING", False),
+        "websockets_enabled": websockets_enabled|default(True),
         "permissions": []
     }|tojson }}'>
     <meta name="csrf-token" content="{{ csrf_token() }}">
@@ -58,11 +59,13 @@
     <!-- Bootstrap Bundle with Popper -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
     
+    {% if websockets_enabled|default(True) and current_user.is_authenticated %}
     <!-- Socket.IO -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
     
     <!-- Custom Scripts -->
     <script src="{{ url_for('static', filename='js/socket_manager.js') }}"></script>
+    {% endif %}
     
     {% block scripts %}{% endblock %}
 

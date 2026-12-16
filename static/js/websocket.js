@@ -4,6 +4,15 @@ let reconnectAttempts = 0;
 let heartbeatTimer = null;
 
 function initWebSocket() {
+    try {
+        const cfgEl = document.querySelector('meta[name="app-config"]');
+        if (cfgEl && JSON.parse(cfgEl.content || '{}').websockets_enabled === false) {
+            return;
+        }
+    } catch (e) {}
+    if (typeof io === 'undefined') {
+        return;
+    }
     // Create WebSocket connection with automatic reconnection
     socket = io({
         reconnection: true,
