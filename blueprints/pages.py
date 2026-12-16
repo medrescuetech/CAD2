@@ -8,6 +8,7 @@ from datetime import datetime
 from blueprints.admin import permission_required, permission_required_ajax
 import json
 import logging
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -47,15 +48,38 @@ def index():
         ).order_by(Incident.priority.desc()).all()
         
         # Calculate stats
+        completed_incidents = Incident.query.filter(
+            Incident.lifecycle_status.in_(('CLOSED', 'CANCELLED'))
+        ).count()
         stats = {
             'active_units': len(active_units),
             'available_units': len([u for u in active_units if u.is_available]),
             'active_incidents': len(active_incidents),
             'total_units': Unit.query.count(),
-            'total_incidents': Incident.query.count()
+            'total_incidents': Incident.query.count(),
+            'completed_incidents': completed_incidents,
+            'avg_response_time': '—',
         }
-        
-        return current_app.custom_render_template('index.html', title='Dashboard', active_units=active_units, active_incidents=active_incidents, stats=stats)
+
+        default_lat = current_app.config.get('DEFAULT_LATITUDE', -31.9505)
+        default_lng = current_app.config.get('DEFAULT_LONGITUDE', 115.8605)
+        center_env = os.environ.get('CAD_MAP_DEFAULT_CENTER', '').strip()
+        if center_env and ',' in center_env:
+            try:
+                lat_s, lng_s = center_env.split(',', 1)
+                default_lat, default_lng = float(lat_s.strip()), float(lng_s.strip())
+            except ValueError:
+                pass
+
+        return current_app.custom_render_template(
+            'index.html',
+            title='Dashboard',
+            active_units=active_units,
+            active_incidents=active_incidents,
+            stats=stats,
+            default_lat=default_lat,
+            default_lng=default_lng,
+        )
     except Exception as e:
         logger.error(f"Error in index route: {str(e)}")
         return current_app.custom_render_template('errors/500.html'), 500

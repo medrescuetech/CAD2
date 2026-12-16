@@ -355,8 +355,11 @@ def configure_template_processors(app):
     
     @app.context_processor
     def inject_debug():
-        """Inject debug flag into all templates."""
-        return {'debug': app.debug}
+        """Inject debug and runtime feature flags into all templates."""
+        return {
+            'debug': app.debug,
+            'websockets_enabled': not bool(os.environ.get('SKIP_WEBSOCKET_INIT')),
+        }
     
     @app.template_filter('format_datetime')
     @app.template_filter('datetime')
