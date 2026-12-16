@@ -1,0 +1,361 @@
+{% extends "base.html" %}
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/cad.css') }}">
+{% endblock %}
+{% block content %}
+<div class="cad-console container-fluid py-3" id="miWorkspace" data-mi-id="{{ mi_id }}">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <div>
+      <a href="{{ url_for('cadmain.index') }}" class="btn btn-outline-secondary btn-sm">&larr; CAD Main</a>
+      <h5 class="d-inline mb-0 ms-2" id="miTitle"></h5>
+      <span class="badge ms-2" id="miStatus"></span>
+      <span class="small text-muted ms-2" id="miMeta"></span>
+    </div>
+    <div class="d-flex gap-1">
+      <a class="btn btn-outline-secondary btn-sm" id="miExport" href="/api/core/major-incidents/{{ mi_id }}/export">Post-incident export</a>
+      <button class="btn btn-outline-warning btn-sm" id="btnDemob" onclick="startDemob()">Start demobilisation</button>
+      <button class="btn btn-outline-danger btn-sm" id="btnStandDown" onclick="standDown()">Stand down</button>
+    </div>
+  </div>
+  <div class="alert alert-danger py-1 small" id="miError" style="display:none"></div>
+  <div class="row">
+    <div class="col-lg-4">
+      <div class="card mb-2">
+        <div class="card-header"><h6 class="mb-0">Incident</h6></div>
+        <div class="card-body small">
+          <div id="incSummary" class="mb-2"></div>
+          <div class="input-group input-group-sm mb-1">
+            <span class="input-group-text">Name</span>
+            <input class="form-control" id="setName">
+          </div>
+          <div class="input-group input-group-sm">
+            <span class="input-group-text">Coordination channel</span>
+            <input class="form-control" id="setChannel">
+            <button class="btn btn-outline-primary" onclick="saveSettings()">Save</button>
+          </div>
+        </div>
+      </div>
+      <div class="card mb-2">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <h6 class="mb-0">Command roles</h6>
+          <label class="small"><input type="checkbox" id="showRelieved" onchange="render()"> history</label>
+        </div>
+        <table class="table table-sm mb-0 small" id="rolesTable"><tbody></tbody></table>
+        <div class="card-body">
+          <div class="row g-1">
+            <div class="col-6"><select class="form-select form-select-sm" id="roleKind">
+              {% for r in roles %}<option value="{{ r }}">{{ r.replace('_', ' ').title() }}</option>{% endfor %}
+            </select></div>
+            <div class="col-6"><input class="form-control form-control-sm" id="roleLabel" placeholder="Label (for Other)"></div>
+            <div class="col-6"><input class="form-control form-control-sm" id="roleHolder" placeholder="Holder name"></div>
+            <div class="col-6"><input class="form-control form-control-sm" id="roleAgency" placeholder="Agency"></div>
+            <div class="col-8"><input class="form-control form-control-sm" id="roleContact" placeholder="Contact / callsign"></div>
+            <div class="col-4"><button class="btn btn-primary btn-sm w-100" onclick="assignRole()">Assign</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="card mb-2">
+        <div class="card-header"><h6 class="mb-0">Command locations</h6></div>
+        <table class="table table-sm mb-0 small" id="locTable"><tbody></tbody></table>
+        <div class="card-body">
+          <div class="row g-1">
+            <div class="col-6"><select class="form-select form-select-sm" id="locKind">
+              {% for k in location_kinds %}<option value="{{ k }}">{{ k.replace('_', ' ').title() }}</option>{% endfor %}
+            </select></div>
+            <div class="col-6"><input class="form-control form-control-sm" id="locName" placeholder="Name"></div>
+            <div class="col-4"><input class="form-control form-control-sm" id="locLat" placeholder="Lat"></div>
+            <div class="col-4"><input class="form-control form-control-sm" id="locLon" placeholder="Lon"></div>
+            <div class="col-4"><input class="form-control form-control-sm" id="locRadius" placeholder="Radius m"></div>
+            <div class="col-8"><input class="form-control form-control-sm" id="locDesc" placeholder="Description"></div>
+            <div class="col-4"><button class="btn btn-primary btn-sm w-100" onclick="setLocation()">Add</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="card mb-2">
+        <div class="card-header d-flex justify-content-between">
+          <h6 class="mb-0">Casualties</h6><span class="small" id="casTotal"></span>
+        </div>
+        <div class="card-body">
+          <div class="row g-1" id="casInputs">
+            {% for c in casualty_categories %}
+            <div class="col-4"><label class="small text-muted">{{ c.title() }}</label>
+              <input type="number" min="0" class="form-control form-control-sm cas" data-cat="{{ c }}"></div>
+            {% endfor %}
+            <div class="col-4"><label class="small text-muted">Mode</label>
+              <select class="form-select form-select-sm" id="casMode">
+                <option value="set">Set totals</option><option value="add">Add patients</option></select></div>
+            <div class="col-8"><label class="small text-muted">Note</label>
+              <input class="form-control form-control-sm" id="casNote"></div>
+            <div class="col-12"><button class="btn btn-primary btn-sm w-100 mt-1" onclick="saveCasualties()">Update counts</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-4">
+      <div class="card mb-2">
+        <div class="card-header d-flex justify-content-between">
+          <h6 class="mb-0">Committed units</h6><span class="small" id="unitCount"></span>
+        </div>
+        <table class="table table-sm mb-0 small" id="respTable">
+          <thead><tr><th></th><th>Unit</th><th>Role</th><th>Response</th><th>Unit status</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="card-body" id="demobBox" style="display:none">
+          <div class="input-group input-group-sm">
+            <input class="form-control" id="demobReason" placeholder="Release note">
+            <button class="btn btn-warning" onclick="demobilise()">Release selected in order</button>
+          </div>
+          <div class="small text-muted mt-1">Units are released in the order ticked; each is checked for availability.</div>
+          <ul class="small mb-0 mt-1" id="demobResults"></ul>
+        </div>
+      </div>
+      <div class="card mb-2" id="transferCard">
+        <div class="card-header"><h6 class="mb-0">Commit units (bulk transfer)</h6></div>
+        <div class="card-body p-0" style="max-height:260px;overflow:auto">
+          <table class="table table-sm mb-0 small" id="candTable">
+            <thead><tr><th></th><th>Unit</th><th>Status</th><th>Commitments</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="card-body">
+          <div class="row g-1">
+            <div class="col-4"><select class="form-select form-select-sm" id="xferRole">
+              <option value="support">support</option><option value="primary">primary</option>
+              <option value="backup">backup</option></select></div>
+            <div class="col-8"><label class="small"><input type="checkbox" id="xferRelease"> Release from other incidents</label></div>
+            <div class="col-12"><input class="form-control form-control-sm" id="xferReason" placeholder="Reason (required to release)"></div>
+            <div class="col-12"><input class="form-control form-control-sm" id="xferOverride" placeholder="Override reason (units committed to another major incident)"></div>
+            <div class="col-12"><button class="btn btn-primary btn-sm w-100" onclick="transferUnits()">Commit selected</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="card mb-2">
+        <div class="card-header"><h6 class="mb-0">Pending related calls</h6></div>
+        <table class="table table-sm mb-0 small" id="relTable">
+          <thead><tr><th>Type</th><th>#</th><th>Location</th><th>Priority</th><th>Distance</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="p-2 small text-muted" id="relEmpty">No pending calls in the incident area.</div>
+      </div>
+    </div>
+    <div class="col-lg-4">
+      <div class="card mb-2">
+        <div class="card-header"><h6 class="mb-0">Communications / sitreps / requests</h6></div>
+        <div class="card-body">
+          <div class="row g-1">
+            <div class="col-4"><select class="form-select form-select-sm" id="msgKind" onchange="toggleRequest()">
+              {% for k in message_kinds %}<option value="{{ k }}">{{ k.replace('_', ' ').title() }}</option>{% endfor %}
+            </select></div>
+            <div class="col-4"><select class="form-select form-select-sm" id="msgSource">
+              {% for s in message_sources %}<option value="{{ s }}">{{ s.replace('_', ' ').title() }}</option>{% endfor %}
+            </select></div>
+            <div class="col-4"><select class="form-select form-select-sm" id="msgDir">
+              <option value="IN">In</option><option value="OUT">Out</option></select></div>
+            <div class="col-12"><input class="form-control form-control-sm" id="msgRef" placeholder="Source ref (callsign, channel, agency)"></div>
+            <div class="col-8 req" style="display:none"><input class="form-control form-control-sm" id="msgResType" placeholder="Resource type"></div>
+            <div class="col-4 req" style="display:none"><input type="number" min="1" value="1" class="form-control form-control-sm" id="msgQty"></div>
+            <div class="col-12"><textarea class="form-control form-control-sm" id="msgText" rows="2" placeholder="Message / wordback"></textarea></div>
+            <div class="col-12"><button class="btn btn-primary btn-sm w-100" onclick="logMessage()">Log</button></div>
+          </div>
+        </div>
+        <ul class="list-group list-group-flush small" id="msgList" style="max-height:340px;overflow:auto"></ul>
+      </div>
+      <div class="card">
+        <div class="card-header"><h6 class="mb-0">Chronology</h6></div>
+        <div class="card-body p-0" style="max-height:300px;overflow:auto">
+          <table class="table table-sm mb-0 small" id="chronTable">
+            <thead><tr><th>Time</th><th>Summary</th></tr></thead><tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const MI_ID = parseInt(document.getElementById('miWorkspace').dataset.miId);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const title = v => String(v ?? '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+const csrf = document.querySelector('meta[name="csrf-token"]').content;
+const api = (p, o={}) => fetch('/api/core' + p, {
+  headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, ...o})
+  .then(async r => { const d = await r.json(); return r.ok ? d : {...d, success: false}; })
+  .catch(e => { console.error('MI request failed', e); return {success: false, message: 'Request failed'}; });
+const post = (p, body) => api(p, {method: 'POST', body: JSON.stringify(body || {})});
+let ws = null, demobOrder = [];
+
+function fail(r) {
+  miError.textContent = r.message || 'Request failed';
+  miError.style.display = '';
+}
+async function act(promise) {
+  const r = await promise;
+  if (!r.success) { fail(r); return null; }
+  miError.style.display = 'none';
+  await load();
+  return r;
+}
+
+async function load() {
+  const r = await api(`/major-incidents/${MI_ID}`);
+  if (!r.success) return fail(r);
+  ws = r.workspace;
+  render();
+  loadCandidates();
+  loadChronology();
+}
+
+function render() {
+  const mi = ws.major_incident, inc = ws.incident;
+  const open = mi.status !== 'STOOD_DOWN';
+  miTitle.textContent = mi.name;
+  miStatus.textContent = mi.status;
+  miStatus.className = 'badge ms-2 ' + ({ACTIVE: 'bg-danger', DEMOBILISING: 'bg-warning text-dark'}[mi.status] || 'bg-secondary');
+  miMeta.textContent = `Incident #${inc.id} ${inc.incident_number || ''}` +
+    (mi.coordination_channel ? ` · Channel ${mi.coordination_channel}` : '');
+  incSummary.innerHTML = `<b>${esc(inc.location || '')}</b> · ${esc(inc.priority || '')} · ${esc(inc.lifecycle_status)}<br>${esc(inc.description || '')}` +
+    (mi.area ? `<br>Area: ${esc(mi.area.latitude)}, ${esc(mi.area.longitude)}${mi.area.radius_m ? ' r=' + esc(mi.area.radius_m) + 'm' : ''}` : '');
+  if (document.activeElement !== setName) setName.value = mi.name || '';
+  if (document.activeElement !== setChannel) setChannel.value = mi.coordination_channel || '';
+  btnDemob.style.display = mi.status === 'ACTIVE' ? '' : 'none';
+  btnStandDown.style.display = mi.status === 'DEMOBILISING' ? '' : 'none';
+  transferCard.style.display = mi.status === 'ACTIVE' ? '' : 'none';
+  demobBox.style.display = mi.status === 'DEMOBILISING' ? '' : 'none';
+  document.querySelectorAll('#miWorkspace input, #miWorkspace select, #miWorkspace textarea, #miWorkspace .card-body button')
+    .forEach(el => { if (el.id !== 'showRelieved') el.disabled = !open; });
+
+  const roles = ws.roles.filter(x => showRelieved.checked || x.current);
+  document.querySelector('#rolesTable tbody').innerHTML = roles.map(x => `<tr class="${x.current ? '' : 'text-muted'}">
+    <td>${esc(x.role_label || title(x.role))}</td><td>${esc(x.holder_name)}${x.agency ? ' (' + esc(x.agency) + ')' : ''}
+    ${x.contact ? '<br>' + esc(x.contact) : ''}</td>
+    <td>${x.current && open ? `<button class="btn btn-outline-secondary btn-sm" onclick="relieve(${esc(x.id)})">Relieve</button>` : (x.current ? '' : 'relieved')}</td></tr>`).join('')
+    || '<tr><td class="text-muted">No roles assigned.</td></tr>';
+
+  document.querySelector('#locTable tbody').innerHTML = ws.locations.filter(l => l.active).map(l => `<tr>
+    <td>${esc(title(l.kind))}</td><td>${esc(l.name)}${l.description ? '<br><span class="text-muted">' + esc(l.description) + '</span>' : ''}</td>
+    <td>${l.latitude != null ? esc(l.latitude.toFixed(5)) + ', ' + esc(l.longitude.toFixed(5)) : ''}</td>
+    <td>${open ? `<button class="btn btn-outline-secondary btn-sm" onclick="closeLoc(${esc(l.id)})">Close</button>` : ''}</td></tr>`).join('')
+    || '<tr><td class="text-muted">No locations.</td></tr>';
+
+  const counts = mi.casualties || {};
+  casTotal.textContent = `Total ${mi.casualties_total}`;
+  document.querySelectorAll('.cas').forEach(el => {
+    if (document.activeElement !== el) el.value = casMode.value === 'set' ? (counts[el.dataset.cat] ?? '') : '';
+  });
+
+  const active = ws.responses.filter(x => x.active);
+  unitCount.textContent = `${active.length} committed`;
+  demobOrder = demobOrder.filter(id => active.some(x => x.unit_id === id));
+  document.querySelector('#respTable tbody').innerHTML = ws.responses.map(x => `<tr class="${x.active ? '' : 'text-muted'}">
+    <td>${x.active && mi.status === 'DEMOBILISING' ? `<input type="checkbox" ${demobOrder.includes(x.unit_id) ? 'checked' : ''}
+      onchange="toggleDemob(${esc(x.unit_id)}, this.checked)"> <span class="badge bg-secondary">${demobOrder.indexOf(x.unit_id) + 1 || ''}</span>` : ''}</td>
+    <td>${esc(x.unit_name || 'unit-' + x.unit_id)}</td><td>${esc(x.response_role || '')}</td>
+    <td><span class="st st-${esc((x.status || '').toLowerCase())}">${esc(x.status)}</span></td>
+    <td>${esc(x.unit_status || '')}</td></tr>`).join('');
+
+  const rel = ws.related_calls;
+  relEmpty.style.display = rel.length ? 'none' : '';
+  document.querySelector('#relTable tbody').innerHTML = rel.map(c => `<tr>
+    <td>${esc(c.type)}${c.linked ? ' <span class="badge bg-info">linked</span>' : ''}</td><td>${esc(c.incident_number || c.id)}</td>
+    <td>${esc(c.location || '')}</td><td>${esc(c.priority || '')}</td>
+    <td>${c.distance_m != null ? esc(c.distance_m) + ' m' : ''}</td></tr>`).join('');
+
+  msgList.innerHTML = ws.messages.map(m => {
+    const req = m.kind === 'RESOURCE_REQUEST';
+    const done = ['FULFILLED', 'CANCELLED'].includes(m.request_status);
+    const buttons = req && !done && open ? ['ACKNOWLEDGED', 'FULFILLED', 'CANCELLED']
+      .filter(s => s !== m.request_status)
+      .map(s => `<button class="btn btn-outline-secondary btn-sm py-0" onclick="reqStatus(${esc(m.id)}, '${s}')">${title(s)}</button>`).join(' ') : '';
+    return `<li class="list-group-item">
+      <div class="d-flex justify-content-between"><b>[${esc(m.source)}${m.source_ref ? '/' + esc(m.source_ref) : ''} ${esc(m.direction)}] ${esc(title(m.kind))}</b>
+      <span class="text-muted">${esc((m.created_at || '').replace('T', ' ').slice(11, 19))}</span></div>
+      ${req ? `<div>${esc(m.quantity)} x ${esc(m.resource_type)} <span class="badge bg-${done ? 'secondary' : 'warning text-dark'}">${esc(m.request_status)}</span></div>` : ''}
+      <div>${esc(m.text)}</div>${m.resolution_note ? `<div class="text-muted">${esc(m.resolution_note)}</div>` : ''}
+      ${buttons ? `<div class="mt-1">${buttons}</div>` : ''}</li>`;
+  }).join('') || '<li class="list-group-item text-muted">No messages.</li>';
+}
+
+async function loadCandidates() {
+  if (!ws || ws.major_incident.status !== 'ACTIVE') return;
+  const r = await api(`/major-incidents/${MI_ID}/candidate-units`);
+  if (!r.success) return;
+  document.querySelector('#candTable tbody').innerHTML = r.units
+    .filter(u => !u.on_this_incident && !u.out_of_service).map(u => `<tr>
+      <td><input type="checkbox" class="cand" value="${esc(u.id)}"></td><td>${esc(u.name)}</td>
+      <td>${esc(u.status || 'Available')}</td>
+      <td>${u.committed_to.length ? `<span class="badge bg-danger">MI #${u.committed_to.map(esc).join(', #')}</span>` : ''}
+        ${u.active_incidents.length ? 'on #' + u.active_incidents.map(esc).join(', #') : ''}</td></tr>`).join('');
+}
+
+async function loadChronology() {
+  const r = await api(`/incidents/${ws.incident.id}/chronology?order=desc`);
+  if (!r.success) return;
+  document.querySelector('#chronTable tbody').innerHTML = r.entries.slice(0, 100).map(e => `<tr
+    class="${e.severity === 'warning' || e.severity === 'urgent' ? 'table-warning' : ''}">
+    <td>${esc((e.occurred_at_utc || '').replace('T', ' ').slice(11, 19))}</td><td>${esc(e.summary_text || e.action_type)}</td></tr>`).join('');
+}
+
+function toggleRequest() {
+  document.querySelectorAll('.req').forEach(el => el.style.display = msgKind.value === 'RESOURCE_REQUEST' ? '' : 'none');
+}
+function toggleDemob(id, on) {
+  demobOrder = demobOrder.filter(x => x !== id);
+  if (on) demobOrder.push(id);
+  render();
+}
+
+const saveSettings = () => act(api(`/major-incidents/${MI_ID}`, {method: 'PATCH', body: JSON.stringify({
+  name: setName.value, coordination_channel: setChannel.value || null,
+  row_version: ws.major_incident.row_version})}));
+async function assignRole() {
+  if (await act(post(`/major-incidents/${MI_ID}/roles`, {role: roleKind.value, holder_name: roleHolder.value,
+    role_label: roleLabel.value || null, agency: roleAgency.value || null, contact: roleContact.value || null})))
+    roleHolder.value = roleLabel.value = roleAgency.value = roleContact.value = '';
+}
+const relieve = id => act(post(`/major-incident-roles/${id}/relieve`, {}));
+async function setLocation() {
+  const num = el => el.value.trim() === '' ? null : el.value;
+  if (await act(post(`/major-incidents/${MI_ID}/locations`, {kind: locKind.value, name: locName.value,
+    latitude: num(locLat), longitude: num(locLon), radius_m: num(locRadius), description: locDesc.value || null})))
+    locName.value = locLat.value = locLon.value = locRadius.value = locDesc.value = '';
+}
+const closeLoc = id => act(post(`/major-incident-locations/${id}/close`, {}));
+async function saveCasualties() {
+  const counts = {};
+  document.querySelectorAll('.cas').forEach(el => { if (el.value !== '') counts[el.dataset.cat] = parseInt(el.value); });
+  if (await act(post(`/major-incidents/${MI_ID}/casualties`, {counts, mode: casMode.value, note: casNote.value || null})))
+    casNote.value = '';
+}
+async function transferUnits() {
+  const ids = [...document.querySelectorAll('.cand:checked')].map(el => parseInt(el.value));
+  await act(post(`/major-incidents/${MI_ID}/units`, {unit_ids: ids, role: xferRole.value,
+    release_other: xferRelease.checked, reason: xferReason.value || null,
+    override_reason: xferOverride.value || null}));
+}
+async function logMessage() {
+  const body = {kind: msgKind.value, source: msgSource.value, direction: msgDir.value,
+    source_ref: msgRef.value || null, text: msgText.value};
+  if (msgKind.value === 'RESOURCE_REQUEST') { body.resource_type = msgResType.value; body.quantity = parseInt(msgQty.value); }
+  if (await act(post(`/major-incidents/${MI_ID}/messages`, body))) msgText.value = msgResType.value = '';
+}
+const reqStatus = (id, status) => act(post(`/major-incident-messages/${id}/request-status`,
+  {status, note: status === 'ACKNOWLEDGED' ? null : (prompt('Note (optional)') || null)}));
+const startDemob = () => confirm('Start controlled demobilisation? No further units can be committed.') &&
+  act(post(`/major-incidents/${MI_ID}/demobilisation`, {reason: prompt('Reason (optional)') || null}));
+async function demobilise() {
+  const r = await act(post(`/major-incidents/${MI_ID}/demobilise`, {unit_ids: demobOrder, reason: demobReason.value || null}));
+  if (r) {
+    demobOrder = [];
+    demobResults.innerHTML = r.results.map(x => `<li class="${x.available ? 'text-success' : 'text-danger'}">#${esc(x.sequence)}
+      ${esc(x.unit_name)}: ${x.available ? 'available' : 'NOT available (' + esc(x.status) + ')'}</li>`).join('');
+    render();
+  }
+}
+const standDown = () => confirm('Stand down this major incident?') &&
+  act(post(`/major-incidents/${MI_ID}/stand-down`, {note: prompt('Stand-down note (optional)') || null}));
+
+casMode.onchange = render;
+load();
+setInterval(() => { if (!document.querySelector('#miWorkspace :focus')) load(); }, 15000);
+</script>
+{% endblock %}

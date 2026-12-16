@@ -104,6 +104,23 @@ class ChronologyAction:
     AGENCY_ARRIVED = 'agency_notification_arrived'
     AGENCY_CANCELLED = 'agency_notification_cancelled'
 
+    # Major incident (design 15)
+    MAJOR_ACTIVATED = 'major_incident_activated'
+    MAJOR_UPDATED = 'major_incident_updated'
+    MAJOR_ROLE_ASSIGNED = 'major_incident_role_assigned'
+    MAJOR_ROLE_RELIEVED = 'major_incident_role_relieved'
+    MAJOR_LOCATION_SET = 'major_incident_location_set'
+    MAJOR_LOCATION_CLOSED = 'major_incident_location_closed'
+    MAJOR_UNITS_TRANSFERRED = 'major_incident_units_transferred'
+    MAJOR_COMMITMENT_OVERRIDE = 'major_incident_commitment_override'
+    MAJOR_COMMUNICATION = 'major_incident_communication'
+    RESOURCE_REQUESTED = 'resource_requested'
+    RESOURCE_REQUEST_UPDATED = 'resource_request_updated'
+    CASUALTY_COUNT_UPDATED = 'casualty_count_updated'
+    MAJOR_DEMOBILISATION_STARTED = 'major_incident_demobilisation_started'
+    MAJOR_UNIT_DEMOBILISED = 'major_incident_unit_demobilised'
+    MAJOR_STOOD_DOWN = 'major_incident_stood_down'
+
     # Event workspace
     EVENT_CREATED = 'event_workspace_created'
     EVENT_ACTIVATED = 'event_pack_activated'
