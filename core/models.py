@@ -245,6 +245,7 @@ class Intake(db.Model):
     event_workspace_id = db.Column(db.Integer, db.ForeignKey('event_workspace.id'))
     priority_code = db.Column(db.String(32))
     priority_rank = db.Column(db.Integer)
+    ampds_code = db.Column(db.String(20), index=True)
     incident_type_id = db.Column(db.Integer, db.ForeignKey('incident_types.id'))
     state = db.Column(db.String(20), default=STATE_OPEN, index=True)
     closure_reason = db.Column(db.String(64))
@@ -285,6 +286,7 @@ class Intake(db.Model):
             'event_workspace_id': self.event_workspace_id,
             'priority_code': self.priority_code,
             'priority_rank': self.priority_rank,
+            'ampds_code': self.ampds_code,
             'incident_type_id': self.incident_type_id,
             'state': self.state,
             'closure_reason': self.closure_reason,

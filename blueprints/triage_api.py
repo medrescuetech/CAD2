@@ -167,3 +167,115 @@ def get_incident_triage(incident_id):
             .order_by(IntakeTriageSession.updated_at.desc())
             .all())
     return jsonify({'success': True, 'triage_sessions': [r.to_dict() for r in rows]})
+
+
+@triage_api.route('/case-types', methods=['GET'])
+@login_required
+@permission_required(Permission.VIEW_INCIDENTS)
+def search_case_types():
+    """Search bundled MPDS v5 case types by code (e.g. 1A1) or event type.
+
+    Free-text case types are always supported without selecting from this list.
+    """
+    from core.mpds_dataset import search_case_types as _search
+    q = request.args.get('q', '')
+    try:
+        limit = int(request.args.get('limit', 25))
+    except (TypeError, ValueError):
+        limit = 25
+    items = _search(query=q, limit=limit)
+    return jsonify({
+        'success': True,
+        'query': q,
+        'supports_free_text': True,
+        'case_types': items,
+    })
+
+
+@triage_api.route('/incidents', methods=['POST'])
+@login_required
+@permission_required(Permission.CREATE_INCIDENT)
+def create_standalone_incident():
+    """Create a CAD Main incident directly without pre-defined lists or intakes."""
+    data = request.get_json(silent=True) or {}
+    location = (data.get('location') or data.get('location_text') or '').strip()
+    problem = (data.get('description') or data.get('problem_text')
+               or data.get('case_type') or '').strip()
+    ampds_code = (data.get('ampds_code') or '').strip().upper()[:20] or None
+    if not location and not problem and not ampds_code:
+        return jsonify({
+            'success': False,
+            'message': 'Provide at least a location, case type, or description',
+        }), 400
+    priority_code = (data.get('priority_code') or '').strip().upper() or None
+    if not priority_code and ampds_code:
+        from core.mpds_dataset import derive_priority
+        priority_code = derive_priority(ampds_code, problem)
+    intake_payload = {
+        'source': data.get('source') or 'dispatch',
+        'location_text': location or 'Location pending',
+        'caller_name': (data.get('caller') or data.get('caller_name') or '').strip() or None,
+        'callback_number': (data.get('callback_number') or '').strip() or None,
+        'problem_text': problem or ampds_code or 'Incident',
+        'operator_summary': problem or ampds_code or 'Incident',
+        'priority_code': priority_code or 'P3',
+        'ampds_code': ampds_code,
+    }
+    try:
+        intake = service.create_intake(intake_payload, actor=current_user)
+        intake, incident = service.route_intake(intake.id, target='MAIN', actor=current_user)
+    except service.CoreError as exc:
+        db.session.rollback()
+        return _err(exc)
+    commit_err = _commit()
+    if commit_err:
+        return commit_err
+    return jsonify({
+        'success': True,
+        'incident': incident.to_dict(),
+        'intake': intake.to_dict(),
+    }), 201
+
+
+@triage_api.route('/units', methods=['POST'])
+@login_required
+@permission_required(Permission.CREATE_INCIDENT)
+def create_standalone_unit():
+    """Add an ad-hoc unit directly from Dispatch without pre-defined unit lists."""
+    from models import Unit, UnitType
+    data = request.get_json(silent=True) or {}
+    name = (data.get('name') or data.get('callsign') or '').strip()[:64]
+    if not name:
+        return jsonify({'success': False, 'message': 'Unit name/callsign is required'}), 400
+    existing = Unit.query.filter(db.func.lower(Unit.name) == name.lower()).first()
+    if existing is not None:
+        return jsonify({'success': False, 'message': f"Unit '{name}' already exists"}), 409
+
+    type_name = (data.get('type') or data.get('unit_type') or 'General').strip()[:50] or 'General'
+    unit_type = UnitType.query.filter(db.func.lower(UnitType.name) == type_name.lower()).first()
+    if unit_type is None:
+        unit_type = UnitType(name=type_name, description=f'{type_name} unit')
+        db.session.add(unit_type)
+        db.session.flush()
+
+    unit = Unit(
+        name=name,
+        type_id=unit_type.id,
+        location=(data.get('location') or '').strip()[:200] or None,
+        status='available',
+        active=True,
+    )
+    db.session.add(unit)
+    commit_err = _commit()
+    if commit_err:
+        return commit_err
+    return jsonify({
+        'success': True,
+        'unit': {
+            'id': unit.id,
+            'name': unit.name,
+            'status': unit.status,
+            'type': unit_type.name,
+            'location': unit.location,
+        },
+    }), 201

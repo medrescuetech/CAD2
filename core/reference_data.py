@@ -143,4 +143,6 @@ def insert_defaults(session=None):
             entry.active = True
     from core.triage import ensure_default_packs
     ensure_default_packs(session=sess)
+    from core.mpds_dataset import ensure_default_mpds_codes
+    ensure_default_mpds_codes(session=sess)
     sess.commit()

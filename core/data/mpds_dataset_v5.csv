@@ -1,0 +1,483 @@
+AA1,A Field Created Event Code 1
+AA2,A Field Created Event Code 2
+AA3,A Field Created Event Code 3
+0D0,Ambulance Crew Duress Alarm
+0D1,Police/Fire Crew Duress Alarm - Ambulance Required
+AC1,Clinician Dispatched Event Code 1
+AC2,Clinician Dispatched Event Code 2
+1D1,Abdominal Pain/Problems: Not Alert
+1D2,Abdominal Pain/Problems: Ashen or Gray Colour Reported >50
+1C1,Abdominal Pain/Problems: Suspected Aortic Aneurysm (Tearing/Ripping Pain) >50
+1C2,Abdominal Pain/Problems: Diagnosed Aortic Aneurysm
+1C3,Abdominal Pain/Problems: Fainting or Near Fainting >50
+1C4,Abdominal Pain/Problems: Female w/ Fainting or Near Fainting 12-50
+1C5,Abdominal Pain/Problems: Males with Pain Above Navel >35
+1C6,Abdominal Pain/Problems: Females w/ Pain Above Navel >35
+1A1,Abdominal Pain/Problems: Abdominal Pain
+1A2,Abdominal Pain/Problems: Non Traumatic Testicle or Groin Pain (Male)
+2D0,"Allergies (Reactions)/Envenomations (Stings, Bites): Ineffective Breathing"
+2D1,"Allergies (Reactions)/Envenomations (Stings, Bites): Not Alert"
+2D2,"Allergies (Reactions)/Envenomations (Stings, Bites): Difficulty Speaking Between Breaths"
+2D3,"Allergies (Reactions)/Envenomations (Stings, Bites): Swarming Attack (Bees, Wasps, Hornets, Etc)"
+2D4,"Allergies (Reactions)/Envenomations (Stings, Bites): Snakebite"
+2C1,"Allergies (Reactions)/Envenomations (Stings, Bites): Difficulty Breathing or Swallowing"
+2C2,"Allergies (Reactions)/Envenomations (Stings, Bites): Hx of Severe Allergic Reaction"
+2B1,"Allergies (Reactions)/Envenomations (Stings, Bites): Unknown Status/Other Codes Not Applicable"
+2A1,"Allergies (Reactions)/Envenomations (Stings, Bites): No Difficulty Breathing or Swallowing (Rash, Hives, or Itching May Be Present)"
+2A2,"Allergies (Reactions)/Envenomations (Stings, Bites): Spider Bite"
+2A3,"Allergies (Reactions)/Envenomations (Stings, Bites): Allergic Reaction Complaint (No Severe Reaction History)"
+3D1,Animal Bites/Attacks: Arrest
+3D2,Animal Bites/Attacks: Unconscious
+3D3,Animal Bites/Attacks: Not Alert
+3D4,Animal Bites/Attacks: Chest or Neck Injury (w/ Difficulty Breathing)
+3D5,Animal Bites/Attacks: Dangerous Body Area
+3D6,Animal Bites/Attacks: Large Animal
+3D7,Animal Bites/Attacks: Exotic Animal
+3D8,Animal Bites/Attacks: Mauling or Multiple Animals
+3D9,Animal Bites/Attacks: Attack in Progress
+3B1,Animal Bites/Attacks: Possible Dangerous Body Area
+3B2,Animal Bites/Attacks: Serious Hemorrhage
+3B3,Animal Bites/Attacks: Unknown Status/Other Codes Not Applicable
+3A1,Animal Bites/Attacks: Marked (*) Not Dangerous Body Area w/ Deformity
+3A2,Animal Bites/Attacks: Not Dangerous Body Area
+3A3,Animal Bites/Attacks: Non Recent (>6hrs) Injuries (w/o Priority Symptoms)
+3A4,Animal Bites/Attacks: Superficial Injuries
+4D1,Assault/Sexual Assault/Stun Gun: Arrest
+4D2,Assault/Sexual Assault/Stun Gun: Unconscious
+4D3,Assault/Sexual Assault/Stun Gun: Not Alert
+4D4,Assault/Sexual Assault/Stun Gun: Chest or Neck Injury (w/ Difficulty Breathing)
+4D5,Assault/Sexual Assault/Stun Gun: Multiple Victims
+4B1,Assault/Sexual Assault/Stun Gun: Possible Dangerous Body Area
+4B2,Assault/Sexual Assault/Stun Gun: Serious Hemorrhage
+4B3,Assault/Sexual Assault/Stun Gun: Unknown Status/Other Codes Not Applicable
+4A1,Assault/Sexual Assault/Stun Gun: Marked (*) Not Dangerous Body Area w/ Deformity
+4A2,Assault/Sexual Assault/Stun Gun: Not Dangerous Body Area
+4A3,Assault/Sexual Assault/Stun Gun: Non Recent (>6hrs) Injury (w/o Priority Symptoms)
+5D1,Back Pain (Non-Trauma): Not Alert
+5D2,Back Pain (Non-Trauma): Ashen or Gray Colour Reported >50
+5C1,Back Pain (Non-Trauma): Suspected Aortic Aneurysm (Tearing/Ripping Pain) >50
+5C2,Back Pain (Non-Trauma): Diagnosed Aortic Aneurysm
+5C3,Back Pain (Non-Trauma): Fainting or Near Fainting >50
+5C4,Back Pain (Non-Trauma): Difficulty Breathing
+5A1,Back Pain (Non-Trauma): Non-Traumatic Back Pain
+5A2,Back Pain (Non-Trauma): Non Recent (>6hrs) Traumatic Back Pain (w/o Priority Symptoms)
+6.00E+01,Breathing Problems: Ineffective Breathing
+6D1,Breathing Problems: Not Alert
+6D2,Breathing Problems: Difficulty Speaking Between Breaths
+6D3,Breathing Problems: Changing Colour
+6D4,Breathing Problems: Clammy or Cold Sweats
+6D5,Breathing Problems: Tracheostomy (Obvious Distress)
+6C1,Breathing Problems: Abnormal Breathing
+6C2,Breathing Problems: Tracheostomy (No Obvious Distress)
+7.00E+01,Burns (Scalds)/Explosion (Blast): Person on Fire
+7D1,Burns (Scalds)/Explosion (Blast): Multiple Victims
+7D2,Burns (Scalds)/Explosion (Blast): Arrest
+7D3,Burns (Scalds)/Explosion (Blast): Unconscious
+7D4,Burns (Scalds)/Explosion (Blast): Not Alert
+7D5,Burns (Scalds)/Explosion (Blast): Difficulty Speaking Between Breaths
+7C1,Burns (Scalds)/Explosion (Blast): Fire w/ Persons Reported Inside
+7C2,Burns (Scalds)/Explosion (Blast): Difficulty Breathing
+7C3,Burns (Scalds)/Explosion (Blast): Burns >18% Body Area
+7C4,Burns (Scalds)/Explosion (Blast): Significant Facial Burn
+7B1,Burns (Scalds)/Explosion (Blast): Blast Injury (w/o Priority Symptoms)
+7B2,Burns (Scalds)/Explosion (Blast): Unknown Status/Other Codes Not Applicable
+7A1,Burns (Scalds)/Explosion (Blast): Burns <18% Body Area
+7A2,Burns (Scalds)/Explosion (Blast): Fire Alarm (Unknown Situation) [Fire Only]
+7A3,Burns (Scalds)/Explosion (Blast): Minor Burns
+7A4,Burns (Scalds)/Explosion (Blast): Sunburn
+7A5,Burns (Scalds)/Explosion (Blast): Non Recent (>6hrs) Burns/Injuries (w/o Priority Symptoms)
+8D1,CO/Inhalation/Hazmat/CBRN: Arrest
+8D2,CO/Inhalation/Hazmat/CBRN: Unconscious
+8D3,CO/Inhalation/Hazmat/CBRN: Not Alert
+8D4,CO/Inhalation/Hazmat/CBRN: Difficulty Speaking Between Breaths
+8D5,CO/Inhalation/Hazmat/CBRN: Multiple Victims
+8D6,CO/Inhalation/Hazmat/CBRN: Unknown Status/Other Codes Not Applicable
+8C1,CO/Inhalation/Hazmat/CBRN: Alert w/ Difficulty Breathing
+8B1,CO/Inhalation/Hazmat/CBRN: Alert w/o Difficulty Breathing
+8O1,CO/Inhalation/Hazmat/CBRN: CO Detector Alarm (Scene Contact w/o Priority Symptoms)
+8O2,"CO/Inhalation/Hazmat/CBRN: CO Detector Alarm (Alarm Only, No Scene Contact)"
+9.00E+01,Cardiac or Respiratory Arrest/Death: Not Breathing at All (Workable Arrest/Ineffective Breathing)
+9.00E+02,Cardiac or Respiratory Arrest/Death: Uncertain Breathing
+9.00E+03,Cardiac or Respiratory Arrest/Death: Hanging
+9.00E+04,Cardiac or Respiratory Arrest/Death: Strangulation
+9.00E+05,Cardiac or Respiratory Arrest/Death: Suffocation
+9D1,Cardiac or Respiratory Arrest/Death: Ineffective Breathing
+9D2,Cardiac or Respiratory Arrest/Death: Obvious or Expected Death Questionable
+9B1,Cardiac or Respiratory Arrest/Death: Obvious Death Unquestionable
+9O1,Cardiac or Respiratory Arrest/Death: Expected Death Unquestionable (Terminal Illness/DNR)
+10D1,Chest Pain/Discomfort (Non-Traumatic): Not Alert
+10D2,Chest Pain/Discomfort (Non-Traumatic): Difficulty Speaking Between Breaths
+10D3,Chest Pain/Discomfort (Non-Traumatic): Changing Colour
+10D4,Chest Pain/Discomfort (Non-Traumatic): Clammy or Cold Sweats
+10C1,Chest Pain/Discomfort (Non-Traumatic): Abnormal Breathing
+10C2,Chest Pain/Discomfort (Non-Traumatic): Cocaine
+10C3,Chest Pain/Discomfort (Non-Traumatic): Breathing Normally >35
+10A1,Chest Pain/Discomfort (Non-Traumatic): Breathing Normally <35
+1.10E+02,Choking: Complete Obstruction/Not Breathing/Ineffective Breathing
+11D1,Choking: Abnormal Breathing (Partial Obstruction)
+11D2,Choking: Not Alert
+11A1,"Choking: Not Choking Now (Can Talk/Cry, Is Alert & Breathing Normally)"
+12D1,Convulsion/Seizures: Not Breathing (After Key Questions)
+12D2,Convulsion/Seizures: Continuous or Multiple Seizures
+12D3,Convulsion/Seizures: Agonal/Ineffective Breathing
+12D4,Convulsion/Seizures: Effective Breathing Not Verified >35
+12C1,Convulsion/Seizures: Focal/Absence Seizure (Not Alert)
+12C2,Convulsion/Seizures: Pregnancy/Postpartum Eclampsia
+12C3,Convulsion/Seizures: Diabetic
+12C4,"Convulsion/Seizures: Not Seizing Now & Effective Breathing Verified (>6, Confirmed No Seizure Disorder)"
+12C5,Convulsion/Seizures: Hx of Stroke or Brain Tumor
+12C6,Convulsion/Seizures: OD/Poisoning (Ingestion)
+12C7,Convulsion/Seizures: Atypical Seizure
+12B1,Convulsion/Seizures: Effective Breathing Not Verified >35
+12A1,Convulsion/Seizures: Not Seizing Now & Effective Breathing Verified (Known Seizure Disorder)
+12A2,Convulsion/Seizures: Not Seizing Now & Effective Breathing Verified (Unknown Seizure Disorder)
+12A3,"Convulsion/Seizures: Not Seizing Now & Effective Breathing Verified (<6, Confirmed No Seizure Disorder)"
+12A4,Convulsion/Seizures: Focal/Absence Seizure (Alert)
+12A5,Convulsion/Seizures: Impending Seizure (Aura)
+13D1,Diabetic Problems: Unconscious
+13C1,Diabetic Problems: Not Alert
+13C2,Diabetic Problems: Abnormal Behaviour
+13C3,Diabetic Problems: Abnormal Breathing
+13A1,Diabetic Problems: Alert & Behaving Normally
+1.40E+02,Drowning/Near Drowning/Diving/SCUBA Accident: Arrest (Out of Water)
+1.40E+03,Drowning/Near Drowning/Diving/SCUBA Accident: Underwater (Domestic Rescue)
+14D1,Drowning/Near Drowning/Diving/SCUBA Accident: Unconscious
+14D2,Drowning/Near Drowning/Diving/SCUBA Accident: Underwater (Specialized Rescue)
+14D3,Drowning/Near Drowning/Diving/SCUBA Accident: Stranded (Specialized Rescue)
+14D4,Drowning/Near Drowning/Diving/SCUBA Accident: Just Resuscitated and/or Defibrillated (External)
+14D5,Drowning/Near Drowning/Diving/SCUBA Accident: Not Alert
+14D6,Drowning/Near Drowning/Diving/SCUBA Accident: Suspected Neck Injury
+14C1,Drowning/Near Drowning/Diving/SCUBA Accident: Alert with Abnormal Breathing
+14C2,Drowning/Near Drowning/Diving/SCUBA Accident: Decompression Sickness (The Bends)
+14B1,Drowning/Near Drowning/Diving/SCUBA Accident: Alert and Breathing Normally (Injuries or in Water)
+14B2,Drowning/Near Drowning/Diving/SCUBA Accident: Obvious Death (Submersion >6hrs)
+14B3,Drowning/Near Drowning/Diving/SCUBA Accident: Unknown Status/Other Codes Not Applicable
+14A1,Drowning/Near Drowning/Diving/SCUBA Accident: Alert and Breathing Normally (No Injuries and Out of Water)
+1.50E+02,Electrocution/Lightning: Not Breathing/Ineffective Breathing
+15D1,Electrocution/Lightning: Multiple Victims
+15D2,Electrocution/Lightning: Unconscious
+15D3,Electrocution/Lightning: Not Disconnected from Power
+15D4,Electrocution/Lightning: Power Not Off or Hazard Present
+15D5,Electrocution/Lightning: Extreme Fall (>30ft/10m)
+15D6,Electrocution/Lightning: Long Fall
+15D7,Electrocution/Lightning: Not Alert
+15D8,Electrocution/Lightning: Abnormal Breathing
+15D9,Electrocution/Lightning: Unknown Status/Other Codes Not Applicable
+15C1,Electrocution/Lightning: Alert and Breathing Normally
+16D1,Eye Problems/Injuries: Not Alert
+16B1,Eye Problems/Injuries: Severe Eye Injuries
+16A1,Eye Problems/Injuries: Moderate Eye Injuries
+16A2,Eye Problems/Injuries: Minor Eye Injuries
+16A3,Eye Problems/Injuries: Medical Eye Problems
+17D1,Falls: Extreme Fall (>30ft/10m)
+17D2,Falls: Arrest
+17D3,Falls: Unconscious
+17D4,Falls: Not Alert
+17D5,Falls: Chest or Neck Injury (w/ Difficulty Breathing)
+17D6,Falls: Long Fall
+17B1,Falls: Possible Dangerous Body Area
+17B2,Falls: Serious Hemorrhage
+17B3,Falls: Fall Down (Not On) Stairs
+17B4,Falls: Unknown Status/Other Codes Not Applicable
+17A1,Falls: Marked (*) Not Dangerous Body Area w/ Deformity
+17A2,Falls: Not Dangerous Body Area
+17A3,Falls: Non Recent (>6hrs) Injuries
+17A4,Falls: Public Assist (No Injuries and No Priority Symptoms) [Fire Only]
+18C1,Headache: Not Alert
+18C2,Headache: Abnormal Breathing
+18C3,Headache: Speech Problems
+18C4,Headache: Sudden Onset of Severe Pain
+18C5,Headache: Numbness
+18C6,Headache: Paralysis
+18C7,Headache: Change in Behaviour (<3hrs)
+18B1,Headache: Unknown Status/Other Codes Not Applicable
+18A1,Headache: Breathing Normally
+19D1,Heart Problems/A.I.C.D.: Not Alert
+19D2,Heart Problems/A.I.C.D.: Difficulty Speaking Between Breaths
+19D3,Heart Problems/A.I.C.D.: Changing Colour
+19D4,Heart Problems/A.I.C.D.: Clammy or Cold Sweats
+19D5,Heart Problems/A.I.C.D.: Just Resuscitated and/or Defibrillated (External)
+19C1,Heart Problems/A.I.C.D.: Firing of A.I.C.D.
+19C2,Heart Problems/A.I.C.D.: Abnormal Breathing
+19C3,Heart Problems/A.I.C.D.: Chest Pain/Discomfort >35 Minutes
+19C4,Heart Problems/A.I.C.D.: Cardiac Hx
+19C5,Heart Problems/A.I.C.D.: Cocaine
+19C6,Heart Problems/A.I.C.D.: Heart Rate <50bpm or >130bpm (w/o Priority Symptoms)
+19C7,Heart Problems/A.I.C.D.: Unknown Status/Other Codes Not Applicable
+19A1,Heart Problems/A.I.C.D.: Heart Rate >50bpm or <130bpm (w/o Priority Symptoms)
+19A2,Heart Problems/A.I.C.D.: Chest Pain/Discomfort <35 (w/o Priority Symptoms)
+20D1,Heat/Cold Exposure: Not Alert
+20D2,Heat/Cold Exposure: Multiple Victims (w/ Primary Symptoms)
+20C1,Heat/Cold Exposure: Heart Attack or Angina Hx
+20B1,Heat/Cold Exposure: Change in Skin Colour
+20B2,Heat/Cold Exposure: Unknown Status/Other Codes Not Applicable
+20A1,Heat/Cold Exposure: Alert
+20H1,Heat/Cold Exposure: Extremes (Heat)
+20H2,Heat/Cold Exposure: Extremes (Cold)
+20B0,Heat/Cold Exposure: Extreme - Arrest (Cold)
+21D1,Hemorrhage/Lacerations: Arrest
+21D2,Hemorrhage/Lacerations: Unconscious
+21D3,Hemorrhage/Lacerations: Not Alert
+21D4,Hemorrhage/Lacerations: Dangerous Hemorrhage
+21D5,Hemorrhage/Lacerations: Abnormal Breathing
+21C1,Hemorrhage/Lacerations: Hemorrhage through Tubes
+21C2,Hemorrhage/Lacerations: Hemorrhage of Dialysis Fistula
+21C3,Hemorrhage/Lacerations: Hemorrhage from Varicose Veins
+21B1,Hemorrhage/Lacerations: Possibly Dangerous Hemorrhage
+21B2,Hemorrhage/Lacerations: Serious Hemorrhage
+21B3,Hemorrhage/Lacerations: Bleeding Disorder
+21B4,Hemorrhage/Lacerations: Blood Thinners
+21A1,Hemorrhage/Lacerations: Not Dangerous Hemorrhage
+21A2,Hemorrhage/Lacerations: Minor Hemorrhage
+22D1,Inaccessible Incident/Other Entrapments (Non-Traffic): Mechanical/Machinery/Object Entrapment
+22D2,Inaccessible Incident/Other Entrapments (Non-Traffic): Trench Collapse
+22D3,Inaccessible Incident/Other Entrapments (Non-Traffic): Structure Collapse
+22D4,Inaccessible Incident/Other Entrapments (Non-Traffic): Confined Space Entrapment
+22D5,Inaccessible Incident/Other Entrapments (Non-Traffic): Inaccessible Terrain Situation
+22D6,Inaccessible Incident/Other Entrapments (Non-Traffic): Mudslide/Avalanche
+22B1,Inaccessible Incident/Other Entrapments (Non-Traffic): No Longer Trapped (Unknown Injuries)
+22B2,Inaccessible Incident/Other Entrapments (Non-Traffic): Peripheral Entrapment Only
+22B3,Inaccessible Incident/Other Entrapments (Non-Traffic): Unknown Status (Investigation)/Other Codes Not Applicable
+22A1,Inaccessible Incident/Other Entrapments (Non-Traffic): No Longer Trapped (No Injuries) [Fire Only]
+2.30E+02,Overdose: Narcotic/Opioid Arrest (Obvious)
+23D1,Overdose: Arrest
+23D2,Overdose: Unconscious
+23D3,Overdose: Changing Colour
+23C1,Overdose: Not Alert
+23C2,Overdose: Abnormal Breathing
+23C3,Poisoning: Antidepressants (Tricyclic)
+23C4,"Poisoning: Cocaine, Methamphetamine (or Derivatives)"
+23C5,"Poisoning: Narcotics (Heroin, Morphine, Methadone, OxyContin, etc.)"
+23C6,Poisoning: Acid or Alkali (Lye)
+23C7,Poisoning: Unknown Status/Other Codes Not Applicable
+23C8,Poisoning: Poison Control Request for Response
+23B1,Overdose: Overdose (w/o Priority Symptoms)
+23O1,Poisoning: Poisoning without Priority Symptoms
+24D1,Pregnancy/Childbirth/Miscarriage: Breech or Cord
+24D2,Pregnancy/Childbirth/Miscarriage: Head Visible/Out
+24D3,Pregnancy/Childbirth/Miscarriage: Imminent Delivery (>6 Months/24 Weeks)
+24D4,Pregnancy/Childbirth/Miscarriage: 3rd Trimester Hemorrhage
+24D5,Pregnancy/Childbirth/Miscarriage: High Risk Complications
+24D6,Pregnancy/Childbirth/Miscarriage: Baby Born (Complications with Baby)
+24D7,Pregnancy/Childbirth/Miscarriage: Baby Born (Complications with Mother)
+24D8,Pregnancy/Childbirth/Miscarriage: Possible Miscarriage with Signs of Life
+24C1,Pregnancy/Childbirth/Miscarriage: 2nd Trimester Hemorrhage or Miscarriage
+24C2,Pregnancy/Childbirth/Miscarriage: 1st Trimester Serious Hemorrhage
+24C3,Pregnancy/Childbirth/Miscarriage: Abnormal Pain/Cramping (<6mos/24wks and No Fetus or Tissue)
+24C4,Pregnancy/Childbirth/Miscarriage: Baby Born (No Complications)
+24B1,"Pregnancy/Childbirth/Miscarriage: Labor (Delivery Not Imminent, >6 Months/24 Weeks)"
+24B2,Pregnancy/Childbirth/Miscarriage: Unknown Status/Other Codes Not Applicable
+24A1,Pregnancy/Childbirth/Miscarriage: 1st Trimester Hemorrhage or Miscarriage
+24O1,Pregnancy/Childbirth/Miscarriage: Water Broken (No Contractions or Presenting Parts)
+25D1,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Arrest
+25D2,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Unconscious
+25D3,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Not Alert
+25D4,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Dangerous Hemorrhage
+25D5,"Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Near Hanging, Strangulation, or Suffocation (Alert w/ Difficulty Breathing)"
+25D6,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Jumped Now
+25C1,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Altered LOC (History of Mental Health Conditions)
+25C2,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Altered LOC (No or Unknown History of Mental Health Conditions)
+25C3,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Altered LOC (Ingestion of Medication/Substances)
+25C4,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Altered LOC (Sudden Change in Behaviour/Personality)
+25B1,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Serious Hemorrhage
+25B2,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Non-Serious or Minor Hemorrhage
+25B3,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Threatening Suicide
+25B4,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Jumper (Threatening)
+25B5,"Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Near Hanging, Strangulation, or Suffocation (Alert w/o Difficulty Breathing)"
+25B6,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Unknown Status/Other Codes Not Applicable
+25A1,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Non-Suicidal and Alert [Police Only]
+25A2,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Suicidal (Not Threatening) and Alert [Police Only]
+25A3,Psychiatric/Abnormal Behaviour/Suicide Attempt/No Response: Suicidal and Alert (Ingestion of Medication/Substances)
+26D1,Sick Person (Specific Diag.): Not Alert
+26C1,Sick Person (Specific Diag.): Altered Level of Consciousness
+26C2,Sick Person (Specific Diag.): Abnormal Breathing
+26C3,Sick Person (Specific Diag.): Sickle Cell Crisis/Thalassemia
+26C4,Sick Person (Specific Diag.): Autonomic Dysreflexia/Hyperreflexia
+26C5,Sick Person (Specific Diag.): Acute Adrenal Insufficiency/Crisis or Addison's Disease
+26B1,Sick Person (Specific Diag.): Unknown Status/Other Codes Not Applicable
+26A1,Sick Person (Specific Diag.): No Priority Symptoms (Complaint Condition 2-12 Not Identified)
+26A2,Sick Person (Specific Diag.): 2-12 Non-Priority Complaints
+27D1,Stab/Gunshot/Penetrating Trauma: Arrest
+27D2,Stab/Gunshot/Penetrating Trauma: Unconscious
+27D3,Stab/Gunshot/Penetrating Trauma: Not Alert
+27D4,Stab/Gunshot/Penetrating Trauma: Central Wounds
+27D5,Stab/Gunshot/Penetrating Trauma: Multiple Wounds
+27D6,Stab/Gunshot/Penetrating Trauma: Multiple Victims
+27B1,Stab/Gunshot/Penetrating Trauma: Non-Recent (>6hrs) Single Central Wound
+27B2,Stab/Gunshot/Penetrating Trauma: Known Single Peripheral Wound
+27B3,Stab/Gunshot/Penetrating Trauma: Serious Hemorrhage
+27B4,Stab/Gunshot/Penetrating Trauma: Unknown Status/Other Codes Not Applicable
+27B5,Stab/Gunshot/Penetrating Trauma: Obvious Death
+27A1,Stab/Gunshot/Penetrating Trauma: Non-Recent (>6hrs) Peripheral Wounds (w/o Priority Symptoms)
+28C1,Stroke/CVA/Transient Ischemic Attack (TIA): Not Alert
+28C2,Stroke/CVA/Transient Ischemic Attack (TIA): Abnormal Breathing
+28C3,Stroke/CVA/Transient Ischemic Attack (TIA): Sudden Speech Problems
+28C4,Stroke/CVA/Transient Ischemic Attack (TIA): Sudden Weakness or Numbness (One Side)
+28C5,Stroke/CVA/Transient Ischemic Attack (TIA): Sudden Paralysis or Facial Droop (One Side)
+28C6,Stroke/CVA/Transient Ischemic Attack (TIA): Sudden Loss of Balance or Coordination
+28C7,Stroke/CVA/Transient Ischemic Attack (TIA): Sudden Vision Problems
+28C8,Stroke/CVA/Transient Ischemic Attack (TIA): Sudden Onset of Severe Headache
+28C9,Stroke/CVA/Transient Ischemic Attack (TIA): Stroke Hx
+28C10,Stroke/CVA/Transient Ischemic Attack (TIA): TIA (Mini-Stroke) Hx
+28C11,Stroke/CVA/Transient Ischemic Attack (TIA): Breathing Normally >35
+28C12,Stroke/CVA/Transient Ischemic Attack (TIA): Unknown Status/Other Codes Not Applicable
+28A1,Stroke/CVA/Transient Ischemic Attack (TIA): Breathing Normally <35
+29D1,Traffic/Transportation Incidents: Major Incident (A through H)
+29D2,Traffic/Transportation Incidents: High Mechanism (K through T)
+29D3,Traffic/Transportation Incidents: High Velocity Impact
+29D4,Traffic/Transportation Incidents: HAZMAT
+29D5,Traffic/Transportation Incidents: Pinned (Trapped) Victim
+29D6,Traffic/Transportation Incidents: Arrest
+29D7,Traffic/Transportation Incidents: Unconscious
+29D8,Traffic/Transportation Incidents: Not Alert with Noisy Breathing (Abnormal)
+29D9,Traffic/Transportation Incidents: Not Alert with Normal Breathing
+29B1,Traffic/Transportation Incidents: Injuries
+29B2,Traffic/Transportation Incidents: Serious Hemorrhage
+29B3,Traffic/Transportation Incidents: Other Hazards
+29B4,Traffic/Transportation Incidents: Low Mechanism (1st or 2nd Party Caller)
+29B5,Traffic/Transportation Incidents: Unknown Status/Other Codes Not Applicable
+29A1,Traffic/Transportation Incidents: 1st Party Caller with Injuries to Not Dangerous Body Area
+29A2,Traffic/Transportation Incidents: No Injuries Reported (Unconfirmed or >5 Persons Involved)
+29A3,Traffic/Transportation Incidents: No Injuries (Confirmed for All Persons up to 4) [Police Only]
+30D1,Traumatic Injuries (Specific): Arrest
+30D2,Traumatic Injuries (Specific): Unconscious
+30D3,Traumatic Injuries (Specific): Not Alert
+30D4,Traumatic Injuries (Specific): Chest or Neck Injury (w/ Difficulty Breathing)
+30D5,Traumatic Injuries (Specific): High Velocity Impact/Mass Injury
+30B1,Traumatic Injuries (Specific): Possibly Dangerous Body Area
+30B2,Traumatic Injuries (Specific): Serious Hemorrhage
+30B3,Traumatic Injuries (Specific): Unknown Body Area (Remote Patient Location)
+30A1,Traumatic Injuries (Specific): Marked (*) Not Dangerous Body Area w/ Deformity
+30A2,Traumatic Injuries (Specific): Not Dangerous Body Area
+30A3,Traumatic Injuries (Specific): Non-Recent (>6hrs) Injuries (w/o Priority Symptoms)
+3.10E+02,Unconscious/Fainting (Near): Ineffective Breathing
+31D1,Unconscious/Fainting (Near): Unconscious-Agonal/Ineffective Breathing
+31D2,Unconscious/Fainting (Near): Unconscious-Abnormal Breathing
+31D3,Unconscious/Fainting (Near): Unconscious-Effective Breathing
+31D4,Unconscious/Fainting (Near): Not Alert
+31D5,Unconscious/Fainting (Near): Changing Colour
+31C1,Unconscious/Fainting (Near): Alert with Abnormal Breathing
+31C2,Unconscious/Fainting (Near): Fainting Episode(s) and Alert >35 (w/ Cardiac Hx)
+31C3,Unconscious/Fainting (Near): Females 12-50 w/ Abdominal Pain
+31A1,Unconscious/Fainting (Near): Fainting Episode(s) and Alert >35 (w/o Cardiac Hx)
+31A2,Unconscious/Fainting (Near): Fainting Episode(s) and Alert <35 (w/ Cardiac Hx)
+31A3,Unconscious/Fainting (Near): Fainting Episode(s) and Alert <35 (w/o Cardiac Hx)
+32D1,Unknown Problem (Person Down): Life Status Questionable
+32B1,"Unknown Problem (Person Down): Standing, Sitting, Moving, or Talking"
+32B2,Unknown Problem (Person Down): Medical Alarm (Alert) Notifications (No Patient Information)
+32B3,Unknown Problem (Person Down): Unknown Status/Other Codes Not Applicable
+32B4,Unknown Problem (Person Down): Caller's Language Not Understood (No Interpreter in Center)
+33H1,Transfer/Interfacility: HEMS Urgent
+33H2,Transfer/Interfacility: HEMS Less Urgent
+33F1,Transfer/Interfacility: Fixed Wing Urgent
+33F2,Transfer/Interfacility: Fixed Wing Less Urgent
+33P1,Transfer/Interfacility: PETS/NETS Urgent
+33P2,Transfer/Interfacility: PETS/NETS Non-Urgent
+33P3,Transfer/Interfacility: PETS/NETS Returns
+33F3,Transfer/Interfacility: Fixed Wing Routine
+33F4,Transfer/Interfacility: Fixed Wing Returns
+33D1,Transfer/Interfacility: Suspected Cardiac or Respiratory Arrest
+33D2,Transfer/Interfacility: Just Resuscitated and/or Defibrillated (External)
+33C1,Transfer/Interfacility: Not Alert (Acute Change)
+33C2,Transfer/Interfacility: Abnormal Breathing (Acute Onset)
+33C3,Transfer/Interfacility: Significant Hemorrhage
+33C4,Transfer/Interfacility: Shock
+33C5,Transfer/Interfacility: Possible Acute Heart Problems or MI (Heart Attack)
+33C6,Transfer/Interfacility: Severe Pain
+33C7,Transfer/Interfacility: Emergency Response Requested [ALS]
+33C8,Transfer/Interfacility: Emergency Response Requested [ICP]
+33A1,Transfer/Interfacility: Acuity I (No Priority Symptoms) [Special Equipment]
+33A2,Transfer/Interfacility: Acuity II (No Priority Symptoms)[General]
+33A3,Transfer/Interfacility: Acuity III (No Priority Symptoms)[Palliative Care]
+33A4,Transfer/Interfacility: Acuity III (No Priority Symptoms)[Return to Nursing Home/Care]
+34D1,Rail Incidents: Multiple Victims
+34D2,Rail Incidents: Arrest
+34D3,Rail Incidents: Unconscious
+34D4,Rail Incidents: Not Alert
+34D5,Rail Incidents: Person Struck by Train
+34D6,Rail Incidents: Person Under Train or Trapped
+34B1,Rail Incidents: Serious Hemorrhage
+34B2,Rail Incidents: Possible Dangerous Body Area
+34B3,Rail Incidents: Unknown Status/Other Codes Not Applicable
+34A1,"Rail Incidents: Minor Injuries, No Priority Symptoms"
+34A2,Rail Incidents: No Injuries Reported (Unconfirmed)
+35D1,Aviation Incidents: Aircraft Crash or Impact
+35D2,Aviation Incidents: Multiple Victims
+35D3,Aviation Incidents: Fire or Smoke On Board
+35D4,Aviation Incidents: Arrest
+35D5,Aviation Incidents: Unconscious
+35B1,"Aviation Incidents: Injuries, Stable"
+35B2,Aviation Incidents: Unknown Status/Other Codes Not Applicable
+35A1,"Aviation Incidents: Minor Injuries, No Priority Symptoms"
+35A2,Aviation Incidents: No Injuries Reported
+36D1,Bus/Coach Incidents: Multiple Victims
+36D2,Bus/Coach Incidents: Arrest
+36D3,Bus/Coach Incidents: Unconscious
+36D4,Bus/Coach Incidents: Not Alert
+36D5,Bus/Coach Incidents: Ejected Passenger
+36D6,Bus/Coach Incidents: Pinned or Trapped Passenger
+36B1,Bus/Coach Incidents: Serious Hemorrhage
+36B2,Bus/Coach Incidents: Possible Dangerous Body Area
+36B3,Bus/Coach Incidents: Unknown Status/Other Codes Not Applicable
+36A1,"Bus/Coach Incidents: Minor Injuries, No Priority Symptoms"
+36A2,Bus/Coach Incidents: No Injuries Reported (Unconfirmed)
+37D1,"Marine/Boat Incidents: Vessel Sinking or Capsized, Multiple Victims"
+37D2,"Marine/Boat Incidents: Person Overboard, Not Breathing"
+37D3,"Marine/Boat Incidents: Person Overboard, Unconscious"
+37D4,Marine/Boat Incidents: Not Alert
+37D5,Marine/Boat Incidents: Fire or Explosion Aboard
+37B1,Marine/Boat Incidents: Possible Dangerous Body Area
+37B2,Marine/Boat Incidents: Serious Hemorrhage
+37B3,Marine/Boat Incidents: Unknown Status/Other Codes Not Applicable
+37A1,"Marine/Boat Incidents: Minor Injuries, No Priority Symptoms"
+37A2,Marine/Boat Incidents: No Injuries Reported
+38D1,Workplace/Industrial Incidents: Arrest
+38D2,Workplace/Industrial Incidents: Unconscious
+38D3,Workplace/Industrial Incidents: Not Alert
+38D4,Workplace/Industrial Incidents: Machinery Crush or Entrapment
+38D5,Workplace/Industrial Incidents: Confined Space Incident
+38B1,Workplace/Industrial Incidents: Serious Hemorrhage
+38B2,Workplace/Industrial Incidents: Possible Dangerous Body Area
+38B3,Workplace/Industrial Incidents: Unknown Status/Other Codes Not Applicable
+38A1,"Workplace/Industrial Incidents: Minor Injuries, No Priority Symptoms"
+38A2,Workplace/Industrial Incidents: No Injuries Reported
+39D1,"Crowd/Mass Gathering Incidents: Crush or Stampede, Multiple Victims"
+39D2,Crowd/Mass Gathering Incidents: Arrest
+39D3,Crowd/Mass Gathering Incidents: Unconscious
+39D4,Crowd/Mass Gathering Incidents: Not Alert
+39B1,"Crowd/Mass Gathering Incidents: Multiple Victims, Minor Injuries"
+39B2,Crowd/Mass Gathering Incidents: Unknown Status/Other Codes Not Applicable
+39A1,Crowd/Mass Gathering Incidents: Minor Complaints
+39A2,Crowd/Mass Gathering Incidents: No Injuries Reported
+40D1,Mass Casualty Incident: Triage Priority 1 (Immediate)
+40B1,Mass Casualty Incident: Triage Priority 2 (Delayed)
+40A1,Mass Casualty Incident: Triage Priority 3 (Minor)
+40O1,Mass Casualty Incident: Triage Priority 4 (Expectant/Deceased)
+DR1,Doctor Request: Code 1 (Immediate Attendance)
+DR2,Doctor Request: Code 2 (Urgent Attendance)
+DR3,Doctor Request: Code 3 (Routine Attendance)
+NR1,Nurse Request: Code 1 (Immediate Attendance)
+NR2,Nurse Request: Code 2 (Urgent Attendance)
+NR3,Nurse Request: Code 3 (Routine Attendance)
+FR1,Fire: Building Fire with Persons Reported Inside
+FR2,Fire: Fire Alarm (Unknown Situation) [Business Alarm]
+HM1,HAZMAT: Multiple Victims (Haz-Mat)
+HM2,HAZMAT: Traffic Collision Involving Hazmat (Haz-Mat)
+HM3,HAZMAT: Unknown Status/Other Codes Not Applicable
+4D0,Assault/Sexual Assault: Override (Pri 1)
+4B0,Assault/Sexual Assault: Override (Pri 2)
+OD1,Overdose: Unconscious or Arrest
+OD2,Overdose: Severe Respiratory Distress
+OD3,Overdose: Violent
+OD4,Overdose: Not Alert
+OD5,Overdose: Abnormal Breathing
+OD6,Overdose: Changing Colour
+OD7,Overdose: Unknown Status (3rd Party Caller)
+OD8,Overdose: Overdose without Priority Symptoms
+PO1,Poisoning: Antidepressants (Tricyclic)
+PO2,"Poisoning: Cocaine, Methamphetamine (or Derivatives)"
+PO3,"Poisoning: Narcotics (Heroin, Morphine, Methadone, OxyContin)"
+PO4,Poisoning: Acid or Alkali (Lye)
+PO5,Poisoning: Unknown Substance/Other Codes Not Applicable
+PO6,Poisoning: Poison Control Request for Response
+PO7,Poisoning: Poisoning without Priority Symptoms

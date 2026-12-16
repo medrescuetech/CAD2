@@ -365,6 +365,9 @@ def create_intake(data, actor, session=None):
         priority_code=data.get('priority_code'),
         priority_rank=priority_rank_for(data.get('priority_code'),
                                         data.get('priority_rank')),
+        ampds_code=(data.get('ampds_code').strip().upper()[:20]
+                    if isinstance(data.get('ampds_code'), str) and data.get('ampds_code').strip()
+                    else None),
         incident_type_id=data.get('incident_type_id'),
         operator_user_id=_actor_id(actor),
     )
@@ -413,8 +416,9 @@ def update_intake(intake_id, data, actor, expected_version=None, session=None):
     editable = ('caller_name', 'callback_number', 'location_text',
                 'problem_text', 'operator_summary', 'hazards',
                 'other_agencies', 'narrative', 'priority_code',
-                'priority_rank', 'incident_type_id', 'event_workspace_id',
-                'location_id', 'event_location_id', 'latitude', 'longitude')
+                'priority_rank', 'ampds_code', 'incident_type_id',
+                'event_workspace_id', 'location_id', 'event_location_id',
+                'latitude', 'longitude')
     changed = []
     for field in editable:
         if field in data and getattr(intake, field) != data[field]:
@@ -425,6 +429,15 @@ def update_intake(intake_id, data, actor, expected_version=None, session=None):
         return intake
     if 'priority_code' in data and 'priority_rank' not in data:
         intake.priority_rank = priority_rank_for(intake.priority_code)
+    if 'ampds_code' in data:
+        raw_code = intake.ampds_code
+        intake.ampds_code = (raw_code.strip().upper()[:20]
+                             if isinstance(raw_code, str) and raw_code.strip()
+                             else None)
+        if intake.incident_id:
+            inc = sess.get(Incident, intake.incident_id)
+            if inc is not None:
+                inc.ampds_code = intake.ampds_code
     intake.row_version += 1
     correlation = uuid.uuid4().hex
     for field, old, new in changed:
@@ -530,6 +543,7 @@ def route_intake(intake_id, target, actor, session=None):
         created_by_id=_actor_id(actor),
     )
     incident.owning_application = owning_app
+    incident.ampds_code = intake.ampds_code
     incident.event_workspace_id = workspace.id if workspace else \
         intake.event_workspace_id
     incident.event_location_id = intake.event_location_id

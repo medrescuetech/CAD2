@@ -256,3 +256,93 @@ def test_call_taker_page_renders_triage_ui(app):
     assert 'data-discipline="police"' in html
     assert 'Early Send' in html
     assert 'table-responsive' in html
+    assert 'caseTypeSearch' in html
+
+
+def test_mpds_v5_dataset_seeded_and_searchable_by_code_or_event_type(app):
+    from models import AMPDSProtocol
+    with app.app_context():
+        assert AMPDSProtocol.query.count() >= 483
+        p_1a1 = AMPDSProtocol.query.filter_by(unique_id='1A1').first()
+        assert p_1a1 is not None
+        assert 'Abdominal Pain' in p_1a1.subcategory
+
+    client = _login(app)
+
+    # Search by exact MPDS code (e.g. 1A1)
+    r_code = client.get('/api/core/case-types?q=1A1')
+    assert r_code.status_code == 200
+    body = r_code.get_json()
+    assert body['supports_free_text'] is True
+    assert body['case_types'][0]['code'] == '1A1'
+    assert 'Abdominal Pain' in body['case_types'][0]['description']
+    assert body['case_types'][0]['priority'] == 'P3'
+
+    # Search by event type text (e.g. Snakebite)
+    r_text = client.get('/api/core/case-types?q=snakebite')
+    assert r_text.status_code == 200
+    items = r_text.get_json()['case_types']
+    assert any(it['code'] == '2D4' and it['priority'] == 'P1' for it in items)
+
+    # Search by non-numeric prefix code (e.g. 0D0 / Duress)
+    r_duress = client.get('/api/core/case-types?q=duress')
+    assert r_duress.status_code == 200
+    codes = {it['code'] for it in r_duress.get_json()['case_types']}
+    assert {'0D0', '0D1'} <= codes
+
+
+def test_zero_config_free_text_and_mpds_standalone_workflow(app):
+    """Call Taker and CAD Main run without any external APIs or pre-defined lists."""
+    client = _login(app)
+
+    # 1. Call Taker intake with MPDS code carries ampds_code to routed Incident
+    r_in = client.post('/api/core/intakes', json={
+        'location_text': 'Gate 4 North',
+        'problem_text': '1A1 — Abdominal Pain/Problems: Abdominal Pain',
+        'ampds_code': '1A1',
+        'priority_code': 'P3',
+    })
+    assert r_in.status_code == 201
+    intake = r_in.get_json()['intake']
+    assert intake['ampds_code'] == '1A1'
+
+    r_rt = client.post(f"/api/core/intakes/{intake['id']}/route",
+                       json={'target': 'MAIN'})
+    assert r_rt.status_code == 201
+    inc = r_rt.get_json()['incident']
+    assert inc['ampds_code'] == '1A1'
+
+    # 2. CAD Main standalone free-text incident + ad-hoc unit (no pre-defined lists)
+    r_free = client.post('/api/core/incidents', json={
+        'location': 'Carpark B',
+        'description': 'Visitor twisted ankle near exit',
+        'priority_code': 'P4',
+    })
+    assert r_free.status_code == 201
+    free_inc = r_free.get_json()['incident']
+    assert free_inc['ampds_code'] is None
+    assert 'twisted ankle' in (free_inc['description'] or '')
+
+    r_unit = client.post('/api/core/units', json={
+        'name': 'FIRSTAID-1',
+        'type': 'First Aid',
+        'location': 'Tent A',
+    })
+    assert r_unit.status_code == 201
+    unit = r_unit.get_json()['unit']
+    assert unit['name'] == 'FIRSTAID-1'
+
+    # Assign the ad-hoc unit to the standalone free-text incident
+    r_assign = client.post(f"/api/core/incidents/{free_inc['id']}/responses", json={
+        'unit_id': unit['id'],
+        'role': 'primary',
+    })
+    assert r_assign.status_code == 201
+
+    # 3. CAD Main page renders quick incident + add unit controls
+    r_main = client.get('/cad-main')
+    assert r_main.status_code == 200
+    main_html = r_main.get_data(as_text=True)
+    assert 'toggleQuickInc()' in main_html
+    assert 'toggleQuickUnit()' in main_html
+    assert 'qIncCase' in main_html

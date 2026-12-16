@@ -23,7 +23,21 @@ _INCIDENT_COLUMNS = {
 }
 
 
+def _upgrade_intake_table(engine):
+    inspector = inspect(engine)
+    if 'intake' not in inspector.get_table_names():
+        return
+    present = {column['name'] for column in inspector.get_columns('intake')}
+    if 'ampds_code' in present:
+        return
+    with engine.begin() as conn:
+        present = {column['name'] for column in inspect(conn).get_columns('intake')}
+        if 'ampds_code' not in present:
+            conn.exec_driver_sql('ALTER TABLE intake ADD COLUMN ampds_code VARCHAR(20)')
+
+
 def upgrade_schema(engine, metadata):
+    _upgrade_intake_table(engine)
     present = {column['name'] for column in inspect(engine).get_columns('incidents')}
     if _INCIDENT_COLUMNS.keys() <= present:
         return

@@ -12,7 +12,42 @@
       <div class="card mb-2">
         <div class="card-header d-flex justify-content-between align-items-center">
           <h6 class="mb-0">Dispatch queue</h6>
-          <button class="btn btn-outline-secondary btn-sm" onclick="loadQueue()">Refresh</button>
+          <div class="d-flex gap-1">
+            <button class="btn btn-primary btn-sm" onclick="toggleQuickInc()">+ New Incident</button>
+            <button class="btn btn-outline-secondary btn-sm" onclick="loadQueue()">Refresh</button>
+          </div>
+        </div>
+        <div id="quickIncBox" class="card-body border-bottom py-2" style="display:none">
+          <div class="row g-1">
+            <div class="col-sm-6">
+              <input class="form-control form-control-sm" id="qIncLoc" placeholder="Location (address, venue, landmark)">
+            </div>
+            <div class="col-sm-3">
+              <select class="form-select form-select-sm" id="qIncPri">
+                <option value="P3">P3 (Medium)</option>
+                <option value="P1">P1 (Critical)</option>
+                <option value="P2">P2 (High)</option>
+                <option value="P4">P4 (Low)</option>
+              </select>
+            </div>
+            <div class="col-sm-3">
+              <input class="form-control form-control-sm" id="qIncCaller" placeholder="Caller (optional)">
+            </div>
+            <div class="col-12 position-relative">
+              <input type="hidden" id="qIncAmpds">
+              <input class="form-control form-control-sm" id="qIncCase" autocomplete="off"
+                     placeholder="Case Type: free text or search MPDS (e.g. 1A1, Abdominal Pain, Snakebite)…">
+              <div id="qIncCaseMenu" class="list-group position-absolute w-100 shadow-sm"
+                   style="display:none;z-index:1050;max-height:200px;overflow-y:auto;"></div>
+            </div>
+            <div class="col-12 d-flex justify-content-between align-items-center mt-1">
+              <small id="qIncMsg" class="text-muted"></small>
+              <div class="d-flex gap-1">
+                <button class="btn btn-outline-secondary btn-sm" onclick="toggleQuickInc(false)">Cancel</button>
+                <button class="btn btn-success btn-sm" onclick="submitQuickInc()">Create Incident</button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="card-body p-0">
           <table class="table table-sm table-hover mb-0" id="queueTable">
@@ -47,7 +82,27 @@
       <div class="card">
         <div class="card-header d-flex justify-content-between align-items-center">
           <h6 class="mb-0">Unit status</h6>
-          <span class="small text-muted">Select an incident for detail</span>
+          <div class="d-flex align-items-center gap-2">
+            <button class="btn btn-outline-primary btn-sm" onclick="toggleQuickUnit()">+ Add Unit</button>
+            <span class="small text-muted">Select an incident for detail</span>
+          </div>
+        </div>
+        <div id="quickUnitBox" class="card-body border-bottom py-2" style="display:none">
+          <div class="row g-1 align-items-center">
+            <div class="col-sm-4">
+              <input class="form-control form-control-sm" id="qUnitName" placeholder="Callsign (e.g. AMB-1)">
+            </div>
+            <div class="col-sm-3">
+              <input class="form-control form-control-sm" id="qUnitType" placeholder="Type (e.g. Ambulance)" value="General">
+            </div>
+            <div class="col-sm-3">
+              <input class="form-control form-control-sm" id="qUnitLoc" placeholder="Location (optional)">
+            </div>
+            <div class="col-sm-2 d-flex gap-1">
+              <button class="btn btn-success btn-sm w-100" onclick="submitQuickUnit()">Add</button>
+            </div>
+          </div>
+          <small id="qUnitMsg" class="text-muted"></small>
         </div>
         <div class="card-body p-0" style="max-height:70vh;overflow:auto">
           <table class="table table-sm table-hover mb-0" id="unitsTable">
@@ -274,8 +329,9 @@ async function openDetail(id) {
   incStatus.innerHTML = `<span class="st st-${esc((inc.lifecycle_status||inc.status||'').toLowerCase())}">${esc(inc.lifecycle_status||inc.status)}</span>`;
   exportJson.href = `/api/core/incidents/${inc.id}/export`;
   exportCsv.href = `/api/core/incidents/${inc.id}/chronology.csv`;
-  incMeta.innerHTML = `Owner: ${esc(inc.owning_application||'—')} · Priority: ${esc(inc.priority||'—')} ·
-    Caller: ${esc(inc.caller||'—')} ${esc(inc.callback_number||'')}<br>${esc(inc.description||'')}`;
+  incMeta.innerHTML = `Owner: ${esc(inc.owning_application||'—')} · Priority: ${esc(inc.priority||'—')}` +
+    (inc.ampds_code ? ` · <span class="badge bg-info text-dark">MPDS ${esc(inc.ampds_code)}</span>` : '') +
+    ` · Caller: ${esc(inc.caller||'—')} ${esc(inc.callback_number||'')}<br>${esc(inc.description||'')}`;
   renderPin();
   const pendingUrgent = (b.urgent_messages || []).filter(m => !m.acknowledged_at);
   urgentCard.style.display = pendingUrgent.length ? '' : 'none';
@@ -522,6 +578,112 @@ function startMap() {
   }
 }
 {% endif %}
+function toggleQuickInc(force) {
+  const box = document.getElementById('quickIncBox');
+  const show = typeof force === 'boolean' ? force : box.style.display === 'none';
+  box.style.display = show ? '' : 'none';
+  if (show) document.getElementById('qIncLoc').focus();
+}
+
+function toggleQuickUnit(force) {
+  const box = document.getElementById('quickUnitBox');
+  const show = typeof force === 'boolean' ? force : box.style.display === 'none';
+  box.style.display = show ? '' : 'none';
+  if (show) document.getElementById('qUnitName').focus();
+}
+
+let _qCaseTimer = null;
+async function searchQuickCaseTypes(q) {
+  const menu = document.getElementById('qIncCaseMenu');
+  const r = await api('/case-types?limit=15&q=' + encodeURIComponent(q || ''));
+  const items = (r && r.case_types) || [];
+  menu.innerHTML = '';
+  if (q && q.trim()) {
+    const a = document.createElement('button');
+    a.type = 'button';
+    a.className = 'list-group-item list-group-item-action py-1 px-2 small text-muted';
+    a.textContent = 'Use free text: ' + q.trim();
+    a.onclick = () => {
+      document.getElementById('qIncAmpds').value = '';
+      document.getElementById('qIncCase').value = q.trim();
+      menu.style.display = 'none';
+    };
+    menu.appendChild(a);
+  }
+  for (const item of items) {
+    const a = document.createElement('button');
+    a.type = 'button';
+    a.className = 'list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between';
+    a.innerHTML = `<span><strong>${esc(item.code)}</strong> — ${esc(item.description)}</span><span class="badge bg-secondary">${esc(item.priority||'')}</span>`;
+    a.onclick = () => {
+      document.getElementById('qIncAmpds').value = item.code;
+      document.getElementById('qIncCase').value = item.label;
+      if (item.priority) document.getElementById('qIncPri').value = item.priority;
+      menu.style.display = 'none';
+    };
+    menu.appendChild(a);
+  }
+  menu.style.display = menu.children.length ? 'block' : 'none';
+}
+
+document.getElementById('qIncCase').addEventListener('input', e => {
+  const v = e.target.value;
+  if (!v.trim()) document.getElementById('qIncAmpds').value = '';
+  clearTimeout(_qCaseTimer);
+  _qCaseTimer = setTimeout(() => searchQuickCaseTypes(v), 150);
+});
+document.getElementById('qIncCase').addEventListener('focus', e => {
+  searchQuickCaseTypes(e.target.value);
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('#quickIncBox')) {
+    document.getElementById('qIncCaseMenu').style.display = 'none';
+  }
+});
+
+async function submitQuickInc() {
+  const msg = document.getElementById('qIncMsg');
+  const payload = {
+    location: document.getElementById('qIncLoc').value.trim(),
+    description: document.getElementById('qIncCase').value.trim(),
+    ampds_code: document.getElementById('qIncAmpds').value.trim() || null,
+    priority_code: document.getElementById('qIncPri').value,
+    caller: document.getElementById('qIncCaller').value.trim() || null,
+  };
+  const r = await api('/incidents', {method: 'POST', body: JSON.stringify(payload)});
+  if (r.success) {
+    msg.textContent = '';
+    document.getElementById('qIncLoc').value = '';
+    document.getElementById('qIncCase').value = '';
+    document.getElementById('qIncAmpds').value = '';
+    document.getElementById('qIncCaller').value = '';
+    toggleQuickInc(false);
+    await Promise.all([loadQueue(), loadOpen()]);
+    openDetail(r.incident.id);
+  } else {
+    msg.textContent = r.message || 'Failed to create incident';
+  }
+}
+
+async function submitQuickUnit() {
+  const msg = document.getElementById('qUnitMsg');
+  const payload = {
+    name: document.getElementById('qUnitName').value.trim(),
+    type: document.getElementById('qUnitType').value.trim() || 'General',
+    location: document.getElementById('qUnitLoc').value.trim() || null,
+  };
+  const r = await api('/units', {method: 'POST', body: JSON.stringify(payload)});
+  if (r.success) {
+    msg.textContent = 'Added ' + r.unit.name;
+    document.getElementById('qUnitName').value = '';
+    document.getElementById('qUnitLoc').value = '';
+    toggleQuickUnit(false);
+    loadUnits();
+  } else {
+    msg.textContent = r.message || 'Failed to add unit';
+  }
+}
+
 loadUnits();
 loadQueue(); loadOpen(); loadTransfers();
 setInterval(() => { loadQueue(); loadOpen(); loadTransfers();

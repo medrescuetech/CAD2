@@ -78,6 +78,34 @@
   #intakeTable .intake-actions {
     white-space: nowrap;
   }
+  .case-type-wrap { position: relative; }
+  .case-type-menu {
+    position: absolute;
+    z-index: 1050;
+    left: 0;
+    right: 0;
+    top: 100%;
+    max-height: 240px;
+    overflow-y: auto;
+    background: var(--bs-body-bg, #1e293b);
+    border: 1px solid rgba(148, 163, 184, 0.4);
+    border-radius: 0.35rem;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.28);
+    display: none;
+  }
+  .case-type-item {
+    padding: 0.35rem 0.55rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .case-type-item:hover {
+    background: rgba(56, 189, 248, 0.16);
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -127,6 +155,18 @@
                   <option value="">—</option><option>P1</option><option>P2</option>
                   <option>P3</option><option>P4</option><option>NONURGENT</option>
                 </select>
+              </div>
+              <div class="col-12">
+                <label class="form-label mb-1 d-flex justify-content-between align-items-center">
+                  <span>Case Type <small class="text-muted">(Free text or search MPDS code e.g. <code>1A1</code> / event type)</small></span>
+                  <span id="selectedMpdsBadge" class="badge bg-info text-dark" style="display:none;cursor:pointer" title="Click to clear MPDS code"></span>
+                </label>
+                <div class="case-type-wrap">
+                  <input type="hidden" name="ampds_code" id="ampdsCodeInput">
+                  <input class="form-control form-control-sm" id="caseTypeSearch" autocomplete="off"
+                         placeholder="Free text, or search by code (1A1, 2D4, 0D0) or event type (Abdominal, Snakebite)…">
+                  <div class="case-type-menu" id="caseTypeMenu"></div>
+                </div>
               </div>
               <div class="col-sm-6">
                 <label class="form-label mb-1">Problem / what's happening</label>
@@ -575,7 +615,7 @@ async function loadIntakes() {
       <td>${i.priority_code ? `<span class="st pri-${esc(i.priority_code.toLowerCase())}">${esc(i.priority_code)}</span>` : ''}</td>
       <td>${esc(i.caller_name||'')}<br><small class="text-muted">${esc(i.callback_number||'')}</small></td>
       <td>${esc(i.location_text||'')}</td>
-      <td>${esc((i.problem_text||'').slice(0,48))}</td>
+      <td>${i.ampds_code ? `<span class="badge bg-info text-dark me-1">${esc(i.ampds_code)}</span>` : ''}${esc((i.problem_text||'').slice(0,48))}</td>
       <td><select class="form-select form-select-sm" id="tgt-${esc(i.id)}" style="min-width:95px;">${opts}</select></td>
       <td class="intake-actions">
         <button class="btn btn-outline-primary btn-sm" onclick="openIntakeTriage(${esc(i.id)})">Triage</button>
@@ -592,9 +632,10 @@ async function openIntakeTriage(id) {
   const i = r.intake;
   const form = document.getElementById('intakeForm');
   for (const k of ['location_text', 'callback_number', 'caller_name', 'source',
-                   'priority_code', 'problem_text', 'operator_summary', 'latitude', 'longitude']) {
+                   'priority_code', 'ampds_code', 'problem_text', 'operator_summary', 'latitude', 'longitude']) {
     if (form.elements[k]) form.elements[k].value = i[k] ?? '';
   }
+  setSelectedMpds(i.ampds_code || '', i.problem_text || '');
   state.intakeId = i.id;
   state.incidentId = i.incident_id || null;
   const tr = await api(`/intakes/${id}/triage`);
@@ -673,11 +714,94 @@ document.getElementById('intakeForm').addEventListener('submit', async e => {
     state.answers = {};
     state.pdiAck = [];
     e.target.reset();
+    clearSelectedMpds();
+    document.getElementById('caseTypeSearch').value = '';
     document.getElementById('earlySendBanner').style.display = 'none';
     renderTriagePanel();
     loadIntakes();
   } else {
     msg.textContent = r.message || 'Failed';
+  }
+});
+
+let _caseTypeTimer = null;
+function setSelectedMpds(code, label) {
+  const input = document.getElementById('ampdsCodeInput');
+  const badge = document.getElementById('selectedMpdsBadge');
+  if (input) input.value = code || '';
+  if (badge) {
+    if (code) {
+      badge.textContent = 'MPDS ' + code + ' ×';
+      badge.style.display = '';
+    } else {
+      badge.textContent = '';
+      badge.style.display = 'none';
+    }
+  }
+  if (label && document.getElementById('caseTypeSearch')) {
+    document.getElementById('caseTypeSearch').value = label;
+  }
+}
+
+function clearSelectedMpds() {
+  setSelectedMpds('', '');
+}
+
+document.getElementById('selectedMpdsBadge').addEventListener('click', () => {
+  clearSelectedMpds();
+});
+
+async function searchCaseTypesUI(q) {
+  const menu = document.getElementById('caseTypeMenu');
+  const r = await api('/case-types?limit=20&q=' + encodeURIComponent(q || ''));
+  const items = (r && r.case_types) || [];
+  menu.innerHTML = '';
+  if (q && q.trim()) {
+    const free = document.createElement('div');
+    free.className = 'case-type-item text-muted';
+    free.innerHTML = `<span>Use free text: <strong>${esc(q.trim())}</strong></span><span class="badge bg-secondary">Free text</span>`;
+    free.onclick = () => {
+      clearSelectedMpds();
+      document.getElementById('caseTypeSearch').value = q.trim();
+      const pt = document.querySelector('#intakeForm [name="problem_text"]');
+      if (pt) pt.value = q.trim();
+      menu.style.display = 'none';
+    };
+    menu.appendChild(free);
+  }
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'case-type-item';
+    row.innerHTML = `<span><strong class="text-info">${esc(item.code)}</strong> — ${esc(item.description)}</span>
+      <span class="badge bg-secondary">${esc(item.priority || '')}</span>`;
+    row.onclick = () => {
+      setSelectedMpds(item.code, item.label);
+      const pt = document.querySelector('#intakeForm [name="problem_text"]');
+      if (pt) pt.value = item.label;
+      const pri = document.getElementById('prioritySelect');
+      if (pri && item.priority) pri.value = item.priority;
+      menu.style.display = 'none';
+    };
+    menu.appendChild(row);
+  }
+  menu.style.display = menu.children.length ? 'block' : 'none';
+}
+
+const caseTypeInput = document.getElementById('caseTypeSearch');
+caseTypeInput.addEventListener('input', e => {
+  const val = e.target.value;
+  const pt = document.querySelector('#intakeForm [name="problem_text"]');
+  if (pt) pt.value = val;
+  if (!val.trim()) clearSelectedMpds();
+  clearTimeout(_caseTypeTimer);
+  _caseTypeTimer = setTimeout(() => searchCaseTypesUI(val), 150);
+});
+caseTypeInput.addEventListener('focus', () => {
+  searchCaseTypesUI(caseTypeInput.value);
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('.case-type-wrap')) {
+    document.getElementById('caseTypeMenu').style.display = 'none';
   }
 });
 
